@@ -1,0 +1,27 @@
+[
+  {"name": "security lead wins over CTO and CEO",
+   "emails": [
+     {"value": "ceo@x.io", "position": "Co-founder & CEO", "seniority": "executive", "confidence": 95},
+     {"value": "cto@x.io", "position": "CTO", "seniority": "executive", "confidence": 80},
+     {"value": "sec@x.io", "position": "Head of Security", "seniority": "senior", "confidence": 70}],
+   "expect": {"email": "sec@x.io", "match_type": "hierarchy"}},
+  {"name": "CTO when no security lead",
+   "emails": [
+     {"value": "ceo@x.io", "position": "CEO", "seniority": "executive", "confidence": 95},
+     {"value": "cto@x.io", "position": "Chief Technology Officer", "seniority": "executive", "confidence": 80}],
+   "expect": {"email": "cto@x.io", "match_type": "hierarchy"}},
+  {"name": "CEO last in the hierarchy",
+   "emails": [{"value": "ceo@x.io", "position": "Founder and CEO", "seniority": "executive", "confidence": 90}],
+   "expect": {"email": "ceo@x.io", "match_type": "hierarchy"}},
+  {"name": "CISO acronym",
+   "emails": [{"value": "a@x.io", "position": "VP Engineering", "seniority": "executive", "confidence": 99},
+              {"value": "b@x.io", "position": "CISO", "seniority": "executive", "confidence": 60}],
+   "expect": {"email": "b@x.io", "match_type": "hierarchy"}},
+  {"name": "fallback to most senior executive",
+   "emails": [{"value": "vp@x.io", "position": "VP Sales", "seniority": "executive", "confidence": 60},
+              {"value": "m@x.io", "position": "Sales Manager", "seniority": "senior", "confidence": 90}],
+   "expect": {"email": "vp@x.io", "match_type": "fallback"}},
+  {"name": "nobody",
+   "emails": [],
+   "expect": null}
+]

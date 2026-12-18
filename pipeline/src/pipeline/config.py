@@ -1,0 +1,374 @@
+"""Loads and validates config/*.yaml plus environment variables.
+
+A bad config raises ConfigError at startup, before any credits are spent (D5).
+"""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_CONFIG_DIR = REPO_ROOT / "config"
+
+
+class ConfigError(Exception):
+    pass
+
+
+# ── Evidence Map ────────────────────────────────────────────────────────────
+
+FieldType = Literal["string", "string_list", "integer", "boolean", "enum"]
+Op = Literal["non_empty", "equals", "in", "gte", "lte"]
+Outcome = Literal["qualify_with_flag", "manual_review", "drop"]
+
+
+class ExtractField(BaseModel):
+    name: str
+    type: FieldType
+    description: str
+    values: list[str] | None = None
+
+    @model_validator(mode="after")
+    def _enum_needs_values(self) -> "ExtractField":
+        if self.type == "enum" and not self.values:
+            raise ValueError(f"enum field '{self.name}' needs `values`")
+        return self
+
+
+class Condition(BaseModel):
+    field: str
+    op: Op
+    value: Any = None
+
+
+class ConditionGroup(BaseModel):
+    any: list[Condition] | None = None
+    all: list[Condition] | None = None
+
+    @model_validator(mode="after")
+    def _one_of(self) -> "ConditionGroup":
+        if not self.any and not self.all:
+            raise ValueError("condition group needs `any` or `all`")
+        return self
+
+    def fields(self) -> set[str]:
+        return {c.field for c in (self.any or []) + (self.all or [])}
+
+
+class PageRef(BaseModel):
+    page: str  # "homepage" or a path like "/careers"
+    section: str | None = None
+    link_match: str | None = None
+
+    @field_validator("page")
+    @classmethod
+    def _page_shape(cls, v: str) -> str:
+        if v != "homepage" and not v.startswith("/"):
+            raise ValueError("page must be 'homepage' or start with '/'")
+        return v
+
+    @field_validator("link_match")
+    @classmethod
+    def _regex_ok(cls, v: str | None) -> str | None:
+        if v is not None:
+            re.compile(v)
+        return v
+
+
+class AbsenceRule(BaseModel):
+    enabled: bool = False
+    requires_footer: bool = True
+    label: str = "Not found on the page"
+
+
+class UnansweredRule(BaseModel):
+    outcome: Outcome
+    note: str
+
+
+class ShortCircuit(BaseModel):
+    when: ConditionGroup
+    reason: str
+
+
+class Question(BaseModel):
+    id: str
+    question: str
+    data_that_answers_it: str
+    where_it_lives: list[PageRef] = Field(min_length=1)
+    fetch_limit: int = Field(ge=0)
+    extract: list[ExtractField] = Field(min_length=1)
+    sufficient_when: ConditionGroup
+    absence_is_answer: AbsenceRule = AbsenceRule()
+    if_unanswered: UnansweredRule
+    short_circuit: ShortCircuit | None = None
+    seed_from_discovery: bool = False
+    use_job_board_apis: bool = False
+
+    @model_validator(mode="after")
+    def _fields_exist(self) -> "Question":
+        names = {f.name for f in self.extract}
+        used = self.sufficient_when.fields()
+        if self.short_circuit:
+            used |= self.short_circuit.when.fields()
+        missing = used - names
+        if missing:
+            raise ValueError(f"question '{self.id}' rules use unknown fields: {sorted(missing)}")
+        return self
+
+    def field(self, name: str) -> ExtractField:
+        return next(f for f in self.extract if f.name == name)
+
+
+class EvidenceGlobal(BaseModel):
+    extra_page_cap: int = Field(ge=0, default=4)
+    max_failed_fetches_per_company: int = Field(ge=0, default=4)
+
+
+class EvidenceMap(BaseModel):
+    global_: EvidenceGlobal = Field(alias="global", default_factory=EvidenceGlobal)
+    questions: list[Question] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> "EvidenceMap":
+        ids = [q.id for q in self.questions]
+        if len(ids) != len(set(ids)):
+            raise ValueError("question ids must be unique")
+        return self
+
+    def question(self, qid: str) -> Question:
+        return next(q for q in self.questions if q.id == qid)
+
+
+# ── ICP ─────────────────────────────────────────────────────────────────────
+
+class PocTier(BaseModel):
+    tier: str
+    title_regex: str
+
+    @field_validator("title_regex")
+    @classmethod
+    def _regex_ok(cls, v: str) -> str:
+        re.compile(v, re.I)
+        return v
+
+
+class Stage1(BaseModel):
+    description: str
+    allowed_stages: list[str]
+    keep_unknown_stage: bool = True
+    excluded_stages: list[str] = []
+    drop_if_b2b_signal: list[str] = ["no"]
+
+
+class HunterSearch(BaseModel):
+    seniority: list[str] = ["executive", "senior"]
+    department: list[str] = ["executive", "it", "legal", "management"]
+    limit: int = Field(default=10, ge=1, le=10)
+
+
+class PocFallback(BaseModel):
+    enabled: bool = True
+    seniority_order: list[str] = ["executive", "senior"]
+
+
+class Client(BaseModel):
+    name: str
+    org_slug: str
+
+
+class ICP(BaseModel):
+    client: Client
+    stage1: Stage1
+    stage2_signals: list[str] = []
+    poc_hierarchy: list[PocTier] = Field(min_length=1)
+    poc_fallback: PocFallback = PocFallback()
+    hunter: HunterSearch = HunterSearch()
+
+
+# ── Sources ─────────────────────────────────────────────────────────────────
+
+class SourceCfg(BaseModel):
+    id: str
+    kind: Literal["techcrunch_rss", "google_news_rss", "rss", "dealroom"]
+    enabled: bool = True
+    url: str | None = None
+    queries: list[str] = []
+    fetch_article: bool = False
+    hl: str = "en-US"
+    gl: str = "US"
+    ceid: str = "US:en"
+
+
+class SignalToggle(BaseModel):
+    enabled: bool = False
+
+
+class Sources(BaseModel):
+    max_item_age_hours: int = 72
+    prefilter_keywords: list[str] = []
+    sources: list[SourceCfg]
+    signals: dict[str, SignalToggle] = {}
+
+
+# ── Pipeline ────────────────────────────────────────────────────────────────
+
+class BetterFetchCfg(BaseModel):
+    base_url: str = "https://betterfetch.co"
+    timeout_ms: int = 45000
+    http_timeout_s: float = 60
+    max_retries: int = 2
+    estimated_pages_per_company: int = 5
+    low_balance_threshold: int = 200
+    render: bool = False
+
+
+class ShadowCfg(BaseModel):
+    enabled: bool = True
+    timeout_s: float = 20
+    drain_timeout_s: float = 60
+    user_agent: str
+    per_domain_delay_s: float = 2.0
+    respect_robots_txt: bool = True
+    max_bytes: int = 3_000_000
+
+
+class DiscoveryHttpCfg(BaseModel):
+    user_agent: str
+    timeout_s: float = 20
+    per_domain_delay_s: float = 1.5
+
+
+class GeminiCfg(BaseModel):
+    max_page_chars: int = 60000
+    temperature: float = 0
+    max_retries: int = 3
+    discovery_batch_size: int = 15
+
+
+class HunterCfg(BaseModel):
+    base_url: str = "https://api.hunter.io/v2"
+
+
+class RawTextsCfg(BaseModel):
+    bucket: str = "raw-pages"
+    retention_days: int = 90
+
+
+class PipelineCfg(BaseModel):
+    shortlist_size: int = Field(default=10, ge=1)
+    rediscover_after_days: int = 180
+    domain_candidates_multiplier: float = 2.5
+    betterfetch: BetterFetchCfg = BetterFetchCfg()
+    shadow: ShadowCfg
+    discovery_http: DiscoveryHttpCfg
+    gemini: GeminiCfg = GeminiCfg()
+    hunter: HunterCfg = HunterCfg()
+    raw_texts: RawTextsCfg = RawTextsCfg()
+
+
+# ── Env ─────────────────────────────────────────────────────────────────────
+
+def _supabase_base(url: str | None) -> str | None:
+    """Project URL, also when the Data API URL (…supabase.co/rest/v1/) was pasted."""
+    if not url:
+        return url
+    return re.sub(r"/(rest|storage|auth)/v1/?$", "", url.strip().rstrip("/"))
+
+
+class Env(BaseModel):
+    database_url: str | None
+    gemini_api_key: str | None
+    gemini_model: str | None
+    betterfetch_api_key: str | None
+    hunter_api_key: str | None
+    supabase_url: str | None
+    supabase_service_role_key: str | None
+    slack_webhook_url: str | None
+    gmail_smtp_user: str | None
+    gmail_app_password: str | None
+    alert_emails: list[str]
+    dashboard_url: str | None
+    github_run_url: str | None
+    shadow_enabled_override: bool | None
+
+    @classmethod
+    def load(cls) -> "Env":
+        def g(name: str) -> str | None:
+            v = os.environ.get(name, "").strip()
+            return v or None
+
+        shadow = g("SHADOW_FETCHER_ENABLED")
+        run_url = None
+        if g("GITHUB_RUN_ID") and g("GITHUB_REPOSITORY"):
+            server = g("GITHUB_SERVER_URL") or "https://github.com"
+            run_url = f"{server}/{g('GITHUB_REPOSITORY')}/actions/runs/{g('GITHUB_RUN_ID')}"
+        return cls(
+            database_url=g("DATABASE_URL"),
+            gemini_api_key=g("GEMINI_API_KEY"),
+            gemini_model=g("GEMINI_MODEL"),
+            betterfetch_api_key=g("BETTERFETCH_API_KEY"),
+            hunter_api_key=g("HUNTER_API_KEY"),
+            supabase_url=_supabase_base(g("SUPABASE_URL")),
+            supabase_service_role_key=g("SUPABASE_SERVICE_ROLE_KEY"),
+            slack_webhook_url=g("SLACK_WEBHOOK_URL"),
+            gmail_smtp_user=g("GMAIL_SMTP_USER"),
+            gmail_app_password=g("GMAIL_APP_PASSWORD"),
+            alert_emails=[e.strip() for e in (g("ALERT_EMAILS") or "").split(",") if e.strip()],
+            dashboard_url=g("DASHBOARD_URL"),
+            github_run_url=run_url,
+            shadow_enabled_override=None if shadow is None else shadow.lower() in ("1", "true", "yes", "on"),
+        )
+
+    def require(self, *names: str) -> None:
+        missing = [n for n in names if not getattr(self, n)]
+        if missing:
+            raise ConfigError("Missing required env vars: " + ", ".join(n.upper() for n in missing))
+
+
+class Settings(BaseModel):
+    evidence: EvidenceMap
+    icp: ICP
+    sources: Sources
+    pipeline: PipelineCfg
+    env: Env
+
+    @property
+    def shadow_enabled(self) -> bool:
+        if self.env.shadow_enabled_override is not None:
+            return self.env.shadow_enabled_override
+        return self.pipeline.shadow.enabled
+
+
+def _read_yaml(path: Path) -> dict:
+    if not path.exists():
+        raise ConfigError(f"Config file not found: {path}")
+    try:
+        data = yaml.safe_load(path.read_text())
+    except yaml.YAMLError as e:
+        raise ConfigError(f"Invalid YAML in {path.name}: {e}") from e
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path.name} must be a mapping at the top level")
+    return data
+
+
+def load_settings(config_dir: Path | None = None, env: Env | None = None) -> Settings:
+    d = Path(os.environ.get("CONFIG_DIR") or config_dir or DEFAULT_CONFIG_DIR)
+    parts = {
+        "evidence": (EvidenceMap, "evidence_map.yaml"),
+        "icp": (ICP, "icp.yaml"),
+        "sources": (Sources, "sources.yaml"),
+        "pipeline": (PipelineCfg, "pipeline.yaml"),
+    }
+    loaded: dict[str, Any] = {}
+    for key, (model, fname) in parts.items():
+        try:
+            loaded[key] = model.model_validate(_read_yaml(d / fname))
+        except ValidationError as e:
+            raise ConfigError(f"{fname} is invalid:\n{e}") from e
+    return Settings(**loaded, env=env or Env.load())

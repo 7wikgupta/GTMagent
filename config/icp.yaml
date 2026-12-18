@@ -1,0 +1,39 @@
+# Client-specific ICP settings (Sprinto). Edit without code changes.
+
+client:
+  name: Sprinto
+  org_slug: sprinto
+
+# Stage 1 rubric: applied to news items before shortlisting.
+stage1:
+  description: Series A–C, B2B software/SaaS
+  allowed_stages: [series_a, series_b, series_c]
+  # D30: when the article does not state a stage, keep the item and let
+  # Evidence Map Q3 decide. Items that state one of `excluded_stages` are dropped.
+  keep_unknown_stage: true
+  excluded_stages: [pre_seed, seed, series_d_plus, ipo, acquisition, debt]
+  # Items the AI says are clearly not B2B software are dropped at Stage 1.
+  drop_if_b2b_signal: ["no"]
+
+# Stage 2 ICP signals (recorded as evidence, context for reviewers).
+stage2_signals: [security, compliance, enterprise, hiring]
+
+# POC rubric: tried in order; the first tier with a matching person wins.
+# `title_regex` is matched (case-insensitive) against the Hunter `position`.
+poc_hierarchy:
+  - tier: Compliance / Security lead
+    title_regex: "(chief compliance officer|\\bCCO\\b|head of compliance|compliance (lead|director|manager)|chief (information )?security officer|\\bC?ISO\\b|security officer|head of (information )?security|VP,? (of )?security|director of security)"
+  - tier: CTO
+    title_regex: "(\\bCTO\\b|chief technology officer|co-?founder.*cto|cto.*co-?founder)"
+  - tier: CEO
+    title_regex: "(\\bCEO\\b|chief executive officer|co-?founder.*ceo|ceo.*co-?founder)"
+
+# D34: when nobody matches, fall back to the most senior executive Hunter returned.
+poc_fallback:
+  enabled: true
+  seniority_order: [executive, senior]
+
+hunter:
+  seniority: [executive, senior]
+  department: [executive, it, legal, management]
+  limit: 10

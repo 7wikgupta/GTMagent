@@ -1,0 +1,20 @@
+# secrets
+.env
+.env.*
+!.env.example
+dashboard/.env*.local
+
+# python
+pipeline/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# node / next
+dashboard/node_modules/
+dashboard/.next/
+dashboard/next-env.d.ts
+dashboard/src/generated/
+.vercel
+
+.DS_Store

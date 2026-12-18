@@ -1,0 +1,50 @@
+# Stage 1 discovery sources. Each entry is one adapter instance.
+# kinds: techcrunch_rss | google_news_rss | rss | dealroom (disabled: no access)
+# Add any funding-news RSS feed as `kind: rss` without code changes.
+
+max_item_age_hours: 72
+# Cheap keyword pre-filter before any AI call (case-insensitive, any match).
+prefilter_keywords: [raise, raises, raised, funding, series a, series b, series c, round, backed]
+
+sources:
+  - id: techcrunch_venture
+    kind: techcrunch_rss
+    enabled: true
+    url: https://techcrunch.com/category/venture/feed/
+    # Articles are fetched (plain HTTP, no credits) to find the company's link.
+    fetch_article: true
+
+  - id: google_news_funding
+    kind: google_news_rss
+    enabled: true
+    # `when:2d` limits results to the last 2 days.
+    queries:
+      - '"raises" "Series A" (SaaS OR B2B OR software) when:2d'
+      - '"raises" "Series B" (SaaS OR B2B OR software) when:2d'
+      - '"raises" "Series C" (SaaS OR B2B OR software) when:2d'
+      - '"funding round" (SaaS OR "B2B software") when:2d'
+    hl: en-US
+    gl: US
+    ceid: "US:en"
+
+  # Example of a config-added feed (disabled by default).
+  - id: example_extra_feed
+    kind: rss
+    enabled: false
+    url: https://example.com/funding/feed/
+    fetch_article: false
+
+  # Slot for Dealroom once there is API access (D9).
+  - id: dealroom
+    kind: dealroom
+    enabled: false
+
+# Stage 2 auxiliary signal adapters (D9). G2, Indeed and Wellfound have no
+# legitimate public API for this use and block scrapers: keep them disabled.
+signals:
+  greenhouse: { enabled: true }
+  lever: { enabled: true }
+  ashby: { enabled: true }
+  g2: { enabled: false }
+  indeed: { enabled: false }
+  wellfound: { enabled: false }

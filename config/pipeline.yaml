@@ -1,0 +1,46 @@
+# Operational settings. Secrets never go here; they come from env vars.
+
+shortlist_size: 10            # companies qualified per run (waiting ones count toward it)
+rediscover_after_days: 180    # D31
+domain_candidates_multiplier: 2.5   # resolve up to shortlist × this many candidates (some fail verification)
+
+betterfetch:
+  base_url: https://betterfetch.co
+  timeout_ms: 45000           # per page, sent to BetterFetch
+  http_timeout_s: 60
+  max_retries: 2              # on 429 / 5xx / network errors (402 is never retried)
+  estimated_pages_per_company: 5
+  low_balance_threshold: 200  # amber banner + daily alert below this
+  render: false               # true forces full JS rendering on every page
+
+shadow:
+  # Also controlled by env SHADOW_FETCHER_ENABLED (env wins when set).
+  enabled: true
+  timeout_s: 20               # per page; never blocks production
+  drain_timeout_s: 60         # how long the run waits at the end for shadow work
+  user_agent: "SprintoLeadBot/1.0 (+lead-discovery; contact via site owner)"
+  per_domain_delay_s: 2.0
+  respect_robots_txt: true
+  max_bytes: 3000000
+
+discovery_http:
+  user_agent: "SprintoLeadBot/1.0 (+lead-discovery; contact via site owner)"
+  timeout_s: 20
+  per_domain_delay_s: 1.5
+
+gemini:
+  # Model comes from env GEMINI_MODEL (D35). These are call settings only.
+  max_page_chars: 60000       # page text sent to the model per call
+  temperature: 0
+  max_retries: 3
+  discovery_batch_size: 15
+
+hunter:
+  base_url: https://api.hunter.io/v2
+
+raw_texts:
+  bucket: raw-pages
+  retention_days: 90          # D33
+
+alerts:
+  dashboard_url_env: DASHBOARD_URL

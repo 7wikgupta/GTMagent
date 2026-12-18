@@ -1,0 +1,172 @@
+"""CLI.
+
+  python -m pipeline run [--limit N] [--trigger manual|local|schedule] [--no-shadow]
+  python -m pipeline migrate
+  python -m pipeline check          # validate config + reach every API (no credits spent)
+  python -m pipeline allow-domain <email-domain> <client|team> [--org-slug S --org-name N]
+  python -m pipeline set-plan <org-slug> <free|paid>
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+from .config import REPO_ROOT, ConfigError, load_settings
+from .log import log, setup
+
+
+def _clients(settings, no_shadow: bool):
+    import httpx
+
+    from .alerts.dispatcher import Dispatcher
+    from .contacts.hunter import Hunter
+    from .extract.gemini import GeminiClient
+    from .fetchers.betterfetch import BetterFetch
+    from .fetchers.shadow import PoliteHttp, ShadowFetcher
+    from .signals.job_boards import build_job_boards
+    from .storage.raw_texts import RawTextStore
+
+    env, p = settings.env, settings.pipeline
+    out = {
+        "betterfetch": BetterFetch(env.betterfetch_api_key, p.betterfetch),
+        "llm": GeminiClient(env.gemini_api_key, env.gemini_model, p.gemini),
+        "hunter": Hunter(env.hunter_api_key, p.hunter.base_url) if env.hunter_api_key else None,
+        "discovery_http": PoliteHttp(p.discovery_http.user_agent, p.discovery_http.timeout_s,
+                                     p.discovery_http.per_domain_delay_s),
+        "job_boards": build_job_boards(settings.sources.signals,
+                                       httpx.Client(follow_redirects=True, timeout=20,
+                                                    headers={"User-Agent": p.discovery_http.user_agent})),
+        "shadow_fetcher": None,
+        "raw_store": None,
+    }
+    if settings.shadow_enabled and not no_shadow:
+        out["shadow_fetcher"] = ShadowFetcher(PoliteHttp(p.shadow.user_agent, p.shadow.timeout_s,
+                                                         p.shadow.per_domain_delay_s, p.shadow.respect_robots_txt,
+                                                         p.shadow.max_bytes))
+    if env.supabase_url and env.supabase_service_role_key:
+        rs = RawTextStore(env.supabase_url, env.supabase_service_role_key, p.raw_texts.bucket)
+        try:
+            rs.ensure_bucket()
+            out["raw_store"] = rs
+        except Exception as e:
+            log.warn("raw_store_unavailable", error=str(e)[:200])
+    return out, Dispatcher
+
+
+def cmd_run(args) -> int:
+    from .db.store import Store, connect, migrate
+    from .runner import EXIT_FAILED, run_pipeline
+
+    settings = load_settings()
+    settings.env.require("database_url", "gemini_api_key", "gemini_model", "betterfetch_api_key")
+    if not settings.env.hunter_api_key:
+        log.warn("hunter_key_missing", effect="qualified companies will be marked contact pending")
+    conn = connect(settings.env.database_url)
+    migrate(conn)
+    store = Store(conn)
+    clients, Dispatcher = _clients(settings, args.no_shadow)
+    alerts = Dispatcher(settings.env, store)
+    try:
+        return run_pipeline(settings, store, alerts=alerts, trigger=args.trigger, limit=args.limit,
+                            github_run_url=settings.env.github_run_url, **clients)
+    except Exception as e:  # failure before the run row exists (e.g. DB down)
+        log.exception("run_crashed", error=str(e))
+        return EXIT_FAILED
+
+
+def cmd_migrate(_args) -> int:
+    from .db.store import connect, migrate
+    settings = load_settings()
+    settings.env.require("database_url")
+    applied = migrate(connect(settings.env.database_url))
+    log.info("migrations_applied", applied=applied)
+    return 0
+
+
+def cmd_check(_args) -> int:
+    """Config + connectivity check. Costs no page or Hunter credits."""
+    settings = load_settings()
+    log.info("config_ok", questions=[q.id for q in settings.evidence.questions],
+             sources=[s.id for s in settings.sources.sources if s.enabled], shadow=settings.shadow_enabled)
+    ok = True
+    clients, Dispatcher = _clients(settings, no_shadow=True)
+    checks = {
+        "betterfetch": lambda: clients["betterfetch"].account().get("creditsBalance"),
+        "hunter": lambda: clients["hunter"].remaining()[0] if clients["hunter"] else "not configured",
+        "gemini": lambda: clients["llm"].generate_json('Return {"ok": true}', {
+            "type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}),
+        "database": lambda: __import__("pipeline.db.store", fromlist=["connect"]).connect(
+            settings.env.database_url).execute("select 1 as ok").fetchone(),
+    }
+    for name, fn in checks.items():
+        try:
+            log.info("check_ok", service=name, result=fn())
+        except Exception as e:
+            ok = False
+            log.error("check_failed", service=name, error=str(e)[:300])
+    log.info("alert_channels", channels=Dispatcher(settings.env).channels())
+    return 0 if ok else 1
+
+
+def cmd_allow_domain(args) -> int:
+    from .db.store import Store, connect, migrate
+    settings = load_settings()
+    conn = connect(settings.env.database_url)
+    migrate(conn)
+    st = Store(conn)
+    if args.role == "team":
+        org = st.ensure_org(args.org_slug or "internal-team", args.org_name or "Internal team", kind="internal")
+    else:
+        org = st.ensure_org(args.org_slug or settings.icp.client.org_slug, args.org_name or settings.icp.client.name)
+    conn.execute("insert into allowed_domains (domain, org_id, role) values (%s, %s, %s) "
+                 "on conflict (domain) do update set org_id = excluded.org_id, role = excluded.role",
+                 (args.domain.lower().lstrip("@"), org, args.role))
+    log.info("domain_allowed", domain=args.domain, role=args.role, org_id=org)
+    return 0
+
+
+def cmd_set_plan(args) -> int:
+    from .db.store import connect
+    settings = load_settings()
+    n = connect(settings.env.database_url).execute(
+        "update organizations set plan = %s where slug = %s", (args.plan, args.org_slug)).rowcount
+    log.info("plan_set", org=args.org_slug, plan=args.plan, updated=n)
+    return 0 if n else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_dotenv(REPO_ROOT / ".env")
+    setup()
+    ap = argparse.ArgumentParser(prog="python -m pipeline")
+    sub = ap.add_subparsers(dest="cmd")
+    r = sub.add_parser("run", help="run the daily pipeline")
+    r.add_argument("--limit", type=int, default=None, help="shortlist size for this run (default: config)")
+    r.add_argument("--trigger", default="local", choices=["schedule", "manual", "local"])
+    r.add_argument("--no-shadow", action="store_true", help="disable the shadow fetcher for this run")
+    sub.add_parser("migrate")
+    sub.add_parser("check")
+    a = sub.add_parser("allow-domain")
+    a.add_argument("domain")
+    a.add_argument("role", choices=["client", "team"])
+    a.add_argument("--org-slug")
+    a.add_argument("--org-name")
+    p = sub.add_parser("set-plan")
+    p.add_argument("org_slug")
+    p.add_argument("plan", choices=["free", "paid"])
+    args = ap.parse_args(argv)
+    cmd = args.cmd or "run"
+    if cmd == "run" and not hasattr(args, "limit"):
+        args = ap.parse_args(["run", *(argv or [])])
+    try:
+        return {"run": cmd_run, "migrate": cmd_migrate, "check": cmd_check, "allow-domain": cmd_allow_domain,
+                "set-plan": cmd_set_plan}[cmd](args)
+    except ConfigError as e:
+        log.error("config_error", error=str(e))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

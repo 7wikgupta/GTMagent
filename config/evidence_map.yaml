@@ -1,0 +1,153 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# EVIDENCE MAP: defines what "enough evidence" means for Stage 2 (Qualify).
+# The pipeline reads this file at the start of every run and validates it; a
+# bad file stops the run before any credits are spent. Edit freely: no code
+# changes are needed to change questions, pages, limits or rules.
+#
+# Column meanings (from the Components Map):
+#   question              What parameter judges whether this company fits?
+#   data_that_answers_it  The specific fact that settles it (a fact, not a topic).
+#   where_it_lives        Which pages, in fetch order. `homepage` is the root URL
+#                         (always fetched first). `section` is a hint for the AI
+#                         (footer / hero). `link_match` is a regex tried against
+#                         the homepage's links (URL + anchor text) to find the real
+#                         page before falling back to `path`.
+#   sufficient_when       What counts as an answer; specific enough that code can
+#                         check it. Conditions combine with `any` / `all`.
+#                         Ops: non_empty, equals, in, gte, lte.
+#   fetch_limit           How many successful fetches this question is worth.
+#                         The homepage COUNTS toward this limit (D6).
+#   if_unanswered         outcome: qualify_with_flag | manual_review | drop
+#                         qualify_with_flag → status qualified, rank 2, flag note
+#                         manual_review     → status flagged, rank 3
+#                         drop              → status dropped
+#   short_circuit         One answer that ends the whole assessment (→ dropped).
+#
+# extract: the fields Gemini pulls from each page for this question. Every value
+# must come with an exact quote from the page or it is discarded (D7).
+# Types: string, string_list, integer, boolean, enum (needs `values`).
+# ─────────────────────────────────────────────────────────────────────────────
+
+global:
+  # Hard cap on successful page fetches per company AFTER the homepage.
+  extra_page_cap: 4
+  # Failed fetches cost no credits but are capped too, so a site full of 404s
+  # can't loop forever.
+  max_failed_fetches_per_company: 4
+
+questions:
+  - id: certified
+    question: Already certified?
+    data_that_answers_it: A named certification, or a trust page
+    where_it_lives:
+      - { page: homepage, section: footer }
+      - { page: /security, link_match: "(?i)/security\\b|\\bsecurity\\b" }
+      - { page: /trust, link_match: "(?i)trust" }
+    fetch_limit: 1
+    extract:
+      - name: certifications
+        type: string_list
+        description: >-
+          Security or compliance certifications/attestations the company states it
+          currently HOLDS (e.g. "SOC 2 Type II", "ISO 27001", "HIPAA compliant",
+          "PCI DSS"). Exclude ones it is only "working towards" and ones it merely
+          helps customers achieve.
+    sufficient_when:
+      any:
+        - { field: certifications, op: non_empty }
+    # D38: if a page this question looks at was fetched successfully (with its
+    # footer captured) and names no certification, that is an answer: "No".
+    absence_is_answer:
+      enabled: true
+      requires_footer: true
+      label: No certification named on the page (footer checked)
+    if_unanswered:
+      outcome: qualify_with_flag
+      note: Certification status unknown; treated as not certified
+    short_circuit:
+      when:
+        any:
+          - { field: certifications, op: non_empty }
+      reason: Already certified
+
+  - id: b2b_saas
+    question: B2B SaaS?
+    data_that_answers_it: A product description naming a business buyer
+    where_it_lives:
+      - { page: homepage, section: hero }
+      - { page: /product, link_match: "(?i)/(product|platform)s?\\b" }
+      - { page: /about, link_match: "(?i)/(about|company)\\b" }
+    fetch_limit: 1
+    extract:
+      - name: buyer
+        type: string
+        description: >-
+          Who buys or uses the product, as named on the page (e.g. "engineering
+          teams", "HR leaders at mid-size companies", "online shoppers").
+      - name: buyer_type
+        type: enum
+        values: [business, consumer]
+        description: >-
+          business if the named buyer is a company, team or professional role;
+          consumer if it is individuals buying for themselves.
+      - name: is_software
+        type: boolean
+        description: >-
+          true if the product is software delivered online (SaaS, platform, API);
+          false if it is a service agency, hardware, or physical goods.
+    sufficient_when:
+      all:
+        - { field: buyer, op: non_empty }
+        - { field: buyer_type, op: in, value: [business, consumer] }
+    if_unanswered:
+      outcome: manual_review
+      note: Couldn't confirm who buys the product; needs manual review
+    short_circuit:
+      when:
+        any:
+          - { field: buyer_type, op: equals, value: consumer }
+          - { field: is_software, op: equals, value: false }
+      reason: Not B2B SaaS
+
+  - id: stage
+    question: Right stage?
+    data_that_answers_it: Headcount, funding stage, enterprise customers, open-role count
+    # The careers page comes first because one request answers headcount,
+    # seniority and often funding.
+    where_it_lives:
+      - { page: /careers, link_match: "(?i)(careers?|jobs|join-?us|work-with-us|hiring)" }
+      - { page: /pricing, link_match: "(?i)/pricing\\b|\\bpricing\\b|\\bplans\\b" }
+      - { page: /customers, link_match: "(?i)/(customers|case-studies|customer-stories)\\b" }
+    fetch_limit: 2
+    # A funding stage stated in the news article that surfaced the company counts
+    # as evidence (with the article quote and URL). Set false to always fetch.
+    seed_from_discovery: true
+    # If a careers link points at Greenhouse / Lever / Ashby, count open roles
+    # through their public job-board API (free, no page credit).
+    use_job_board_apis: true
+    extract:
+      - name: funding_stage
+        type: enum
+        values: [pre_seed, seed, series_a, series_b, series_c, series_d_plus]
+        description: The company's most recent funding round, if the page states it.
+      - name: open_roles_count
+        type: integer
+        description: Number of open job listings shown on the page.
+      - name: headcount
+        type: integer
+        description: Employee count, if stated.
+      - name: enterprise_tier
+        type: boolean
+        description: true if the pricing page offers an Enterprise plan/tier.
+      - name: enterprise_customers
+        type: string_list
+        description: Named large/enterprise customers shown on the page.
+    sufficient_when:
+      any:
+        - { field: funding_stage, op: in, value: [series_a, series_b, series_c] }
+        - { field: open_roles_count, op: gte, value: 5 }
+        - { field: enterprise_tier, op: equals, value: true }
+    if_unanswered:
+      outcome: qualify_with_flag
+      note: Stage not confirmed; qualified at lower rank
+    short_circuit: null

@@ -1,0 +1,173 @@
+# Sprinto Lead Discovery: Phase 1
+
+Every weekday at 8:00 AM IST the pipeline:
+1. **Finds** Series A–C B2B software companies in funding news.
+2. **Qualifies** each one with evidence against the Evidence Map.
+3. **Finds** the right person to contact for each qualified company.
+4. **Stores** a daily record that the dashboard shows.
+
+```
+discover ──► qualify ──► enrich_contacts ──► store        (Phase 2 adds draft_outreach here)
+ RSS +        BetterFetch      Hunter.io          Supabase Postgres + Storage
+ Gemini       (+ shadow        (qualified only)        ▲
+              scraper, logged                          │ reads
+              for comparison)               Next.js dashboard on Vercel (Clerk sign-in)
+```
+
+| Part | Where it runs | Code |
+|---|---|---|
+| Pipeline (Python 3.12) | GitHub Actions cron `30 2 * * 1-5`, or your laptop | `pipeline/` |
+| Dashboard (Next.js 16) | Vercel | `dashboard/` |
+| Client config (Evidence Map, ICP, sources, limits) | read by both | `config/*.yaml` |
+| Decision log | | `docs/DECISIONS.md` |
+
+---
+
+## 1. Setup
+
+### Accounts you need
+| Service | What for | Free tier notes |
+|---|---|---|
+| Supabase | Postgres + Storage | 500 MB DB, 1 GB storage. **Free projects pause after 7 days with no activity**; weekday runs keep yours active. |
+| Clerk | Dashboard sign-in | 50k monthly retained users |
+| Gemini API | Extraction | Paid key; model set in `GEMINI_MODEL` |
+| BetterFetch | Page fetching | 1,500 pages/month, 3 concurrent |
+| Hunter.io | Contacts | **50 credits/month ≈ 50 qualified companies/month** |
+| Slack incoming webhook | Team alerts | optional |
+| Gmail App Password | Team email alerts | optional; needs 2-Step Verification |
+
+### Local install
+```bash
+# Pipeline
+cd pipeline
+uv sync                       # installs Python 3.12 deps (pip install uv first if needed)
+cp ../.env.example ../.env    # fill in the values
+uv run python -m pipeline migrate
+uv run python -m pipeline check     # validates config and reaches every API (spends no credits)
+
+# Dashboard
+cd ../dashboard
+npm install
+cp ../.env.example .env.local       # only the dashboard values are needed
+npm run dev                          # http://localhost:3000
+```
+
+### Let people sign in
+Accounts work by email domain (D32). Anyone who signs in with an allowed domain gets that role:
+```bash
+cd pipeline
+uv run python -m pipeline allow-domain sprinto.com client          # Sprinto users → client
+uv run python -m pipeline allow-domain yourteam.com team            # your team → team (internal pages)
+uv run python -m pipeline set-plan sprinto paid                     # unlock full run history (default: free)
+```
+Team users can also manage domains and plans in the dashboard, under **Organizations**.
+
+---
+
+## 2. Environment variables
+
+All secrets come from env vars: `.env` locally, GitHub Secrets/Variables in Actions, and Vercel env for the dashboard. `.env.example` lists every variable.
+
+| Variable | Pipeline | Dashboard | Notes |
+|---|:-:|:-:|---|
+| `DATABASE_URL` | ✓ | ✓ | Supabase **pooler** URL (IPv4). Pipeline: session pooler `:5432`; Vercel: transaction pooler `:6543`. |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | ✓ | ✓ | Raw page texts in Storage (bucket `raw-pages`, created automatically) |
+| `GEMINI_API_KEY` | ✓ | | |
+| `GEMINI_MODEL` | ✓ | | e.g. the newest GA Flash model on your key |
+| `BETTERFETCH_API_KEY` | ✓ | ✓ | Dashboard uses it only for "Check balance" (server-side) |
+| `HUNTER_API_KEY` | ✓ | ✓ | Dashboard uses it when a flag is cleared |
+| `SHADOW_FETCHER_ENABLED` | ✓ | | `false` turns the shadow scraper off |
+| `SLACK_WEBHOOK_URL` | ✓ | ✓ | Optional |
+| `GMAIL_SMTP_USER`, `GMAIL_APP_PASSWORD`, `ALERT_EMAILS` | ✓ | | Optional; team only |
+| `DASHBOARD_URL` | ✓ | | Link in alerts |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | | ✓ | |
+| `COMPARISON_PASSWORD` | | ✓ | Extra password for the Fetcher comparison page |
+| `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO` | | ✓ | Run now button |
+| `UPGRADE_CONTACT_URL` | | ✓ | "Contact us to upgrade" link |
+
+---
+
+## 3. Run the pipeline locally (fallback to GitHub Actions)
+```bash
+cd pipeline
+uv run python -m pipeline run                 # full run (shortlist from config, default 10)
+uv run python -m pipeline run --limit 3       # small batch
+uv run python -m pipeline run --no-shadow     # skip the shadow scraper this run
+```
+Exit codes: `0` completed · `2` stopped (out of page credits) · `1` failed.
+
+**Laptop schedule (macOS launchd)**, if GitHub Actions isn't available: create `~/Library/LaunchAgents/com.leads.pipeline.plist` with `StartCalendarInterval` Hour 8, Minute 0 (local IST) for Weekday 1–5, and `ProgramArguments` = `/bin/zsh -lc "cd '<repo>/pipeline' && uv run python -m pipeline run --trigger schedule"`. Load it with `launchctl load`. With cron: `0 8 * * 1-5 cd '<repo>/pipeline' && uv run python -m pipeline run --trigger schedule`.
+
+---
+
+## 4. GitHub Actions
+
+1. Push this repo to GitHub.
+2. **Settings → Secrets and variables → Actions**:
+   - **Secrets:** `DATABASE_URL`, `GEMINI_API_KEY`, `BETTERFETCH_API_KEY`, `HUNTER_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SLACK_WEBHOOK_URL`, `GMAIL_SMTP_USER`, `GMAIL_APP_PASSWORD`.
+   - **Variables:** `GEMINI_MODEL`, `ALERT_EMAILS`, `DASHBOARD_URL`, `SHADOW_FETCHER_ENABLED`.
+3. `.github/workflows/pipeline.yml` runs at 02:30 UTC Monday–Friday. It also has `workflow_dispatch`, so you can trigger it from the Actions tab, or with the dashboard's Run now button.
+4. A run that stops for credits or fails exits non-zero. GitHub's failure email then notifies the repo owner.
+5. The `concurrency` group means two runs never overlap.
+
+`.github/workflows/ci.yml` runs the Python tests and the dashboard typecheck, lint and tests on every push.
+
+---
+
+## 5. Deploy the dashboard to Vercel
+
+1. In Vercel, **Add New → Project**, import the repo, and set the **Root Directory** to `dashboard`. Keep "Include files outside the root directory" on, because the build reads `../config/*.yaml`.
+2. Add the dashboard env vars from the table above.
+3. In Clerk:
+   - Enable **Email code** or **Email link** sign-in.
+   - Add your Vercel domain.
+   - Set the sign-in URL to `/sign-in`.
+4. Deploy.
+
+**Run now token:** at GitHub → Settings → Developer settings → **Fine-grained tokens**, create a token for **this repository only** with **Actions: Read and write**. Put it in Vercel as `GITHUB_DISPATCH_TOKEN`, with `GITHUB_REPO=owner/name`. When the token expires, the button shows "GitHub token expired" and a Slack alert is sent.
+
+**Access:**
+- Roles are enforced on the server: every page and API route checks the user's role in the database.
+- A `client` user who opens `/internal/*` is sent to a 403 page, and internal APIs return 403.
+- The Fetcher comparison page also needs `COMPARISON_PASSWORD`.
+
+---
+
+## 6. Edit the Evidence Map
+
+`config/evidence_map.yaml` defines "enough evidence". Each question has:
+- `where_it_lives`: the pages to check, in order. `link_match` finds the real link on the homepage before falling back to `path`.
+- `fetch_limit`: successful fetches the question is worth. **The homepage counts** (D6).
+- `extract`: the facts Gemini pulls, each with an exact quote. Facts whose quote isn't on the page are discarded.
+- `sufficient_when`: what counts as an answer (`any`/`all` of `non_empty`, `equals`, `in`, `gte`, `lte`).
+- `if_unanswered`: `qualify_with_flag` (qualified, rank 2) · `manual_review` (flagged, rank 3) · `drop`.
+- `short_circuit`: an answer that ends the assessment (→ dropped).
+- `absence_is_answer`: a fetched page that names nothing counts as "No". This is used for certifications (D38).
+- `global.extra_page_cap`: at most N fetches after the homepage per company (default 4).
+
+Other config:
+- `config/icp.yaml`: the Stage 1 rubric, the POC hierarchy (title regexes, tried in order), the fallback and the Hunter filters.
+- `config/sources.yaml`: RSS feeds and Google News queries. Add any feed as `kind: rss`.
+- `config/pipeline.yaml`: shortlist size, re-discovery window, timeouts, thresholds and retention.
+
+Check a change with `uv run python -m pipeline check`. An invalid config fails before any credits are spent. The dashboard copies the parts it needs at build time (`npm run build` / `npm run dev`).
+
+---
+
+## 7. How statuses are decided
+
+- **Rules, not the model:** Gemini only extracts facts with exact quotes; deterministic code applies the rules (D7).
+- **Dropped:** already certified, or not B2B SaaS (short-circuit).
+- **Qualified, rank 1:** every question answered. **Rank 2:** qualified with flags (e.g. stage not confirmed). Both get a Hunter lookup.
+- **Flagged, rank 3:** needs manual review. No Hunter lookup until a Sprinto user clears the flag; the dashboard then looks up the contact right away.
+- **Waiting for credits:** BetterFetch ran out. These companies are never flagged or dropped for pages that weren't fetched, and they are processed first on the next run.
+- **Queued:** shortlisted but not assessed yet (or an assessment error; retried up to 3 times, then flagged).
+- **Contact pending:** qualified, but Hunter had no credits; retried on the next run.
+- **People's changes stick:** a status a person set is never overwritten by a run. Every change is in `status_changes`.
+
+## 8. Tests
+```bash
+cd pipeline && uv run pytest        # rules, loop, shadow isolation, credits, idempotency (embedded Postgres)
+cd dashboard && npm test            # POC picker parity, server-side role guards
+```
+No test makes a real network call.

@@ -1,0 +1,64 @@
+name: Lead pipeline
+
+on:
+  schedule:
+    # 8:00 AM IST, Monday–Friday (02:30 UTC). GitHub may start scheduled runs late.
+    - cron: "30 2 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      trigger:
+        description: "Who/what started the run"
+        required: false
+        default: manual
+      requested_by:
+        description: "Email of the person who pressed Run now"
+        required: false
+      limit:
+        description: "Shortlist size for this run (blank = config default)"
+        required: false
+
+# Two runs never overlap: a second trigger waits for the first to finish.
+concurrency:
+  group: lead-pipeline
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: pip install uv
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev
+      - name: Run pipeline
+        # Exit code 2 = stopped: out of credits, 1 = failed. Either fails the job,
+        # so GitHub's built-in failure email notifies the repo owner.
+        run: |
+          ARGS="--trigger ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}"
+          if [ -n "${{ inputs.limit }}" ]; then ARGS="$ARGS --limit ${{ inputs.limit }}"; fi
+          uv run python -m pipeline run $ARGS
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          BETTERFETCH_API_KEY: ${{ secrets.BETTERFETCH_API_KEY }}
+          HUNTER_API_KEY: ${{ secrets.HUNTER_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          GMAIL_SMTP_USER: ${{ secrets.GMAIL_SMTP_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          ALERT_EMAILS: ${{ vars.ALERT_EMAILS }}
+          DASHBOARD_URL: ${{ vars.DASHBOARD_URL }}
+          SHADOW_FETCHER_ENABLED: ${{ vars.SHADOW_FETCHER_ENABLED }}
