@@ -325,6 +325,10 @@ Format: Decision · Options · Chosen · Why · Tradeoffs accepted · Decided by
 ### B11. Brand colours approximate Sprinto's mulberry palette
 - **Why:** sprinto.com blocked fetching its CSS. The colours are CSS variables in `dashboard/src/app/globals.css`; replace them with the exact brand-kit values.
 
+### B13. Access rules can name one exact address, which overrides its domain
+- **Why:** Satwik needs team access while the rest of mastersunion.org is client (18 Dec). Domain-only rules couldn't express that.
+- **Chosen:** an `allowed_domains` entry is either a domain (`sprinto.com`) or one address (`name@company.com`). At sign-in the exact address wins over its domain. Changing a rule also updates people who already signed in; a domain change never overrides a person with their own address rule. Same command: `python -m pipeline allow-domain <domain or address> <client|team>`.
+
 ### B12. Other small choices
 - Run date uses the IST calendar date (D4).
 - D35 applied: `GEMINI_MODEL=gemini-3.8-flash`, the newest Flash model on the key as of 18 Dec (`gemini-flash-latest` is not served by the API).

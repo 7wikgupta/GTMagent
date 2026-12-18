@@ -3,7 +3,7 @@
   python -m pipeline run [--limit N] [--trigger manual|local|schedule] [--no-shadow]
   python -m pipeline migrate
   python -m pipeline check          # validate config + reach every API (no credits spent)
-  python -m pipeline allow-domain <email-domain> <client|team> [--org-slug S --org-name N]
+  python -m pipeline allow-domain <domain or exact address> <client|team> [--org-slug S --org-name N]
   python -m pipeline set-plan <org-slug> <free|paid>
 """
 from __future__ import annotations
@@ -124,7 +124,17 @@ def cmd_allow_domain(args) -> int:
     conn.execute("insert into allowed_domains (domain, org_id, role) values (%s, %s, %s) "
                  "on conflict (domain) do update set org_id = excluded.org_id, role = excluded.role",
                  (args.domain.lower().lstrip("@"), org, args.role))
-    log.info("domain_allowed", domain=args.domain, role=args.role, org_id=org)
+    # People who already signed in keep a copy of their role: bring them in line.
+    entry = args.domain.lower().lstrip("@")
+    if "@" in entry:   # one exact address
+        match, params = "lower(email) = %s", (entry,)
+    else:              # whole domain, except addresses that have their own rule
+        match = ("split_part(lower(email), '@', 2) = %s "
+                 "and lower(email) not in (select domain from allowed_domains where domain like '%%@%%')")
+        params = (entry,)
+    synced = conn.execute(f"update users set role = %s, org_id = %s where {match} and (role <> %s or org_id <> %s)",
+                          (args.role, org, *params, args.role, org)).rowcount
+    log.info("domain_allowed", domain=args.domain, role=args.role, org_id=org, existing_users_updated=synced)
     return 0
 
 

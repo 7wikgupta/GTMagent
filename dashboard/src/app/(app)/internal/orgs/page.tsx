@@ -19,7 +19,7 @@ async function addDomain(form: FormData) {
   const domain = String(form.get("domain") ?? "").trim().toLowerCase().replace(/^@/, "");
   const orgId = String(form.get("org_id"));
   const role = String(form.get("role"));
-  if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) || !["client", "team"].includes(role)) return;
+  if (!/^([^@\s]+@)?[a-z0-9.-]+\.[a-z]{2,}$/.test(domain) || !["client", "team"].includes(role)) return;
   await sql`insert into allowed_domains (domain, org_id, role) values (${domain}, ${orgId}, ${role})
             on conflict (domain) do update set org_id = excluded.org_id, role = excluded.role`;
   revalidatePath("/internal/orgs");
@@ -66,13 +66,13 @@ export default async function OrgsPage() {
         </table>
       </Card>
       <Card>
-        <CardHeader title="Allowed email domains" sub="Anyone signing in with one of these domains gets an account with this role (D32)." />
+        <CardHeader title="Allowed domains and addresses" sub="Anyone signing in with one of these domains or exact addresses gets this role. An exact address overrides its domain." />
         <table className="w-full">
           <thead className="border-b border-line bg-canvas"><tr><Th>Domain</Th><Th>Organization</Th><Th>Role</Th><Th /></tr></thead>
           <tbody className="divide-y divide-line">
             {domains.map((d) => (
               <tr key={d.domain}>
-                <Td>@{d.domain}</Td><Td>{d.org_name}</Td><Td>{d.role}</Td>
+                <Td>{d.domain.includes("@") ? d.domain : `@${d.domain}`}</Td><Td>{d.org_name}</Td><Td>{d.role}</Td>
                 <Td>
                   <form action={removeDomain}>
                     <input type="hidden" name="domain" value={d.domain} />
@@ -84,7 +84,7 @@ export default async function OrgsPage() {
           </tbody>
         </table>
         <form action={addDomain} className="flex flex-wrap items-center gap-2 border-t border-line p-4 text-sm">
-          <input name="domain" placeholder="company.com" className="rounded-md border border-line px-2 py-1.5" required />
+          <input name="domain" placeholder="company.com or name@company.com" className="rounded-md border border-line px-2 py-1.5" required />
           <select name="org_id" className="rounded-md border border-line px-2 py-1.5">
             {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>

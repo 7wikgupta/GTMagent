@@ -17,7 +17,7 @@ export type Viewer = {
 
 /**
  * Signed-in Clerk user → our `users` row (role + org). On first sign-in a user
- * whose email domain is in `allowed_domains` is created with that role (D32).
+ * whose address or email domain is in `allowed_domains` is created with that role (D32).
  * Returns null for anyone not allowed.
  */
 export const getViewer = cache(async (): Promise<Viewer | null> => {
@@ -37,8 +37,10 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     return rows[0];
   }
   const domain = email.split("@")[1];
+  // An entry is a whole domain or one exact address; the address wins (D32, B13).
   const allowed = await sql<{ org_id: string; role: Role }[]>`
-    select org_id, role from allowed_domains where domain = ${domain}`;
+    select org_id, role from allowed_domains where domain in (${email}, ${domain})
+    order by (domain = ${email}) desc limit 1`;
   if (!allowed.length) return null;
   await sql`
     insert into users (clerk_user_id, email, name, role, org_id)

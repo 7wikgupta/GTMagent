@@ -58,6 +58,7 @@ Accounts work by email domain (D32). Anyone who signs in with an allowed domain 
 cd pipeline
 uv run python -m pipeline allow-domain sprinto.com client          # Sprinto users → client
 uv run python -m pipeline allow-domain yourteam.com team            # your team → team (internal pages)
+uv run python -m pipeline allow-domain you@school.org team          # one exact address (overrides its domain)
 uv run python -m pipeline set-plan sprinto paid                     # unlock full run history (default: free)
 ```
 Team users can also manage domains and plans in the dashboard, under **Organizations**.
