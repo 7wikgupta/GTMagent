@@ -287,7 +287,7 @@ Format: Decision · Options · Chosen · Why · Tradeoffs accepted · Decided by
 
 ## Phase 2: research and drafting (21 Dec)
 
-Spec: `docs/phase2-prompt.md`. All of D40–D47 were decided by **Satwik · 21 Dec**.
+Spec: `docs/phase2-prompt.md`. All of D40–D48 were decided by **Satwik · 21 Dec**.
 
 ### D40. When research runs
 | Option | Pros | Cons |
@@ -339,6 +339,11 @@ Brave gives $5 of free credit a month (about 1,000 searches) and needs a card on
 - **Chosen:** Q1's fetch limit is 3 (homepage, /security, /trust), up to 2 more page credits per company.
 - **Also:** a trust center that names no readable certification (Hercules) now gives "can't tell", so the company qualifies with a flag instead of counting as "not certified". `max_failed_fetches_per_company` went from 4 to 6, because most sites have neither page.
 - **Not done:** companies already in the database were not reassessed.
+
+### D48. Angle for AI companies
+- **Options:** AI governance ranks above fresh funding · fresh funding first
+- **Chosen:** keep AI governance above fresh funding (signal priority 5 over 6), as in the pitch file. Stronger signals (priorities 1–4) still win.
+- **Tradeoff:** many AI startups get the same angle, and the Series A question still asks about SOC 2.
 
 ### Phase 2 defaults (in the plan Satwik approved)
 1. All 5 value points are kept (the spec says 4). Each email uses one.

@@ -129,7 +129,7 @@ banned_phrases:
 opt_out_line: >
   If this isn't relevant, just reply "no" and I won't email again.
 
-sender_name_and_title: TODO, the Sprinto person these emails go out from (name, title)
+sender_name_and_title: Satwik, Growth Lead
 
 # Rules the drafter must follow when using this file:
 #  - Never state a Sprinto claim that isn't in this file.
