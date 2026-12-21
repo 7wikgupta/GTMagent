@@ -119,6 +119,27 @@ def test_brave_used_only_with_a_key_and_under_its_limit(cfg):
     assert not any("brave" in h for h in seen)
 
 
+def test_brave_markup_is_removed_so_quotes_match(cfg):
+    row = {"title": "Beta Ops raises $9M", "url": "https://a.example", "page_age": "2026-12-12T00:00:00",
+           "description": "<strong>Beta Ops</strong>, a &quot;spend&quot; startup, raised $9M"}
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(
+        200, json={"web": {"results": [row]}}) if "brave" in r.url.host else httpx.Response(500)))
+    got = collect(S, cfg, brave_key="k", http=http, runner=fixture_run, today=TODAY)
+    it = next(i for i in got.items if i.source_type == "web" and i.search == "company")
+    assert it.text == 'Beta Ops, a "spend" startup, raised $9M'
+    assert judge_one(cfg, it, fact(quote="Beta Ops, a \"spend\" startup, raised $9M")).kept
+
+
+@pytest.mark.parametrize("title,url,kept", [
+    ("Beta Ops raises $9M", "https://news.example/1", True),
+    ("Another startup launches", "https://news.example/2", False),      # Beta Ops only in the sidebar
+    ("Our new research project", "https://beta.io/blog/x", True)])      # the company's own site
+def test_web_pages_must_be_about_the_company(cfg, title, url, kept):
+    it = item(source_type="web", title=title, url=url)
+    f = judge_one(cfg, it, fact())
+    assert f.kept is kept and (kept or f.drop_reason == "only mentions the company in passing")
+
+
 # ── filtering ───────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("kw,reason", [

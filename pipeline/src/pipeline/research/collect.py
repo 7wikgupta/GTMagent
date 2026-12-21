@@ -5,6 +5,8 @@ Errors are recorded as types, never messages, because messages can quote names o
 """
 from __future__ import annotations
 
+import html
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -119,13 +121,18 @@ def _google_news(kind: str, s: Subject, cfg: ResearchCfg, http: httpx.Client):
     return out, [asdict(i) | {"published_at": str(i.published_at)} for i in out]
 
 
+def _plain(s: str | None) -> str:
+    """Brave marks matches with <strong> and encodes quotes; left in, no copied quote would ever match."""
+    return html.unescape(re.sub(r"</?\w+[^>]*>", "", s or "")).strip()
+
+
 def _brave(kind: str, s: Subject, cfg: ResearchCfg, http: httpx.Client, key: str, today: date):
     q = f'"{s.company}" {s.domain}' if kind == "company" else f'"{s.person}" "{s.company}"'
     r = http.get(BRAVE_URL, headers={"X-Subscription-Token": key, "Accept": "application/json"}, timeout=20,
                  params={"q": q, "count": 20, "freshness": f"{today - timedelta(days=cfg.days)}to{today}"})
     r.raise_for_status()
     rows = (r.json().get("web") or {}).get("results") or []
-    out = [Item(kind, "web", x.get("title", ""), x.get("description", ""), x.get("url", ""), None,
+    out = [Item(kind, "web", _plain(x.get("title")), _plain(x.get("description")), x.get("url", ""), None,
                 parse_date(x.get("page_age"))) for x in rows]
     return out, rows
 

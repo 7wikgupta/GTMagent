@@ -64,6 +64,7 @@ signals:
     priority: 5
     detected_when: the company sells an AI product or recently launched AI features
     angle: ai_governance
+    ask: "Are buyers asking how you handle AI yet?"   # replaces the stage's ask when this signal wins
   - id: fresh_funding
     priority: 6
     detected_when: a funding round announced in the last 30 days

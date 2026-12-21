@@ -72,9 +72,12 @@ def assemble(data: dict[str, Any], pitch: Pitch, d: Decision, first_name: str) -
                                 "text": pitch.contact_framing[d.contact_level]})
         out.append(Sentence(" ".join((row.get("text") or "").split()), row.get("role") or "", sources,
                             (row.get("why") or "").strip()[:300]))
-    ask = pitch.stage_framing[d.stage].ask
-    out.append(Sentence(ask, "ask", [{"type": "stage_framing", "id": d.stage, "text": ask}],
-                        f"the set question for {d.stage.replace('_', ' ')}"))
+    ask = pitch.ask(d.signal_id, d.stage)
+    if ask == pitch.stage_framing[d.stage].ask:
+        src, why = {"type": "stage_framing", "id": d.stage}, f"the set question for {d.stage.replace('_', ' ')}"
+    else:
+        src, why = {"type": "template", "id": f"{d.signal_id}.ask"}, "the set question for this signal"
+    out.append(Sentence(ask, "ask", [{**src, "text": ask}], why))
     opt = pitch.opt_out_line.strip()
     out.append(Sentence(opt, "opt_out", [{"type": "template", "id": "opt_out_line", "text": opt}],
                         "fixed line in every email"))
@@ -160,7 +163,7 @@ def run_checks(e: Email, pitch: Pitch, d: Decision, cfg: DraftingCfg, first_name
     add("name", "Greets the right person", None if first_name and e.greeting == f"Hi {first_name},"
         else "wrong or missing first name")
     exact = (e.sentences[-1].text == pitch.opt_out_line.strip() and
-             [s.text for s in e.by_role("ask")] == [pitch.stage_framing[d.stage].ask])
+             [s.text for s in e.by_role("ask")] == [pitch.ask(d.signal_id, d.stage)])
     add("fixed_lines", "Ask and opt-out match the pitch file exactly", None if exact else "a fixed line was changed")
     return out
 

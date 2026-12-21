@@ -287,7 +287,7 @@ Format: Decision · Options · Chosen · Why · Tradeoffs accepted · Decided by
 
 ## Phase 2: research and drafting (21 Dec)
 
-Spec: `docs/phase2-prompt.md`. All of D40–D48 were decided by **Satwik · 21 Dec**.
+Spec: `docs/phase2-prompt.md`. All of D40–D49 were decided by **Satwik · 21 Dec**.
 
 ### D40. When research runs
 | Option | Pros | Cons |
@@ -345,10 +345,16 @@ Brave gives $5 of free credit a month (about 1,000 searches) and needs a card on
 - **Chosen:** keep AI governance above fresh funding (signal priority 5 over 6), as in the pitch file. Stronger signals (priorities 1–4) still win.
 - **Tradeoff:** many AI startups get the same angle, and the Series A question still asks about SOC 2.
 
+### D49. The closing question for AI companies
+- **Options:** keep the stage's question · a question matching the AI angle
+- **Chosen:** when the AI product signal wins, at any stage, the email closes with "Are buyers asking how you handle AI yet?" instead of the stage's question.
+- **Why:** the first live draft (21 Dec) pitched AI governance, then asked about SOC 2.
+- **How:** an optional `ask` on a signal in `config/sprinto_pitch.yaml`.
+
 ### Phase 2 defaults (in the plan Satwik approved)
 1. All 5 value points are kept (the spec says 4). Each email uses one.
 2. The "Compliance / Security lead" tier is split by job title. A fallback contact with no matching level gets no role framing.
-3. The stage's ask and the opt-out line are inserted word for word by code. Gemini never writes them.
+3. The stage's ask (or the signal's own, D49) and the opt-out line are inserted word for word by code. Gemini never writes them.
 4. One saved draft per contact. "Try again" appears only after a failure.
 5. At most 20 drafts a day (`drafting.max_drafts_per_day`).
 6. Pages that refuse bots (401, 403, 405, 429, 999) count as working links; 404, 410 and dead domains don't.
@@ -359,6 +365,7 @@ Brave gives $5 of free credit a month (about 1,000 searches) and needs a card on
 - **B15. A second Gemini call checks the wording.** Code checks sources, numbers, names and length, but can't tell whether a sentence claims more than its source. Any unsupported line fails the draft. This doubles the calls per attempt.
 - **B16. Only one fact about the contact ever reaches a prompt,** and the opener must use it, so nothing unused about a person is kept with a draft.
 - **B17. `requireTeam()` returns a real 403** for every internal page (it used to redirect). This uses Next's experimental `authInterrupts`.
+- **B19. A web search result counts only if the company is in the page's title or the page is on its own site.** The first live draft had kept two articles that only named the company in a sidebar.
 - **B18. Facts from Google News link to Google's redirect,** not the publisher's address.
 
 ---

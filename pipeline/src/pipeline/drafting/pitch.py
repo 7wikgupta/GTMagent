@@ -24,6 +24,7 @@ class Signal(BaseModel):
     priority: int
     detected_when: str
     angle: str
+    ask: str | None = None      # replaces the stage's ask when this signal wins (D49)
 
 
 class StageFraming(BaseModel):
@@ -69,6 +70,10 @@ class Pitch(BaseModel):
 
     def value_point(self, vid: str) -> ValuePoint:
         return next(v for v in self.value_points if v.id == vid)
+
+    def ask(self, signal_id: str | None, stage: str) -> str:
+        own = next((s.ask for s in self.signals if s.id == signal_id), None)
+        return own or self.stage_framing[stage].ask
 
     @property
     def proof(self) -> tuple[str, ProofPoint] | None:

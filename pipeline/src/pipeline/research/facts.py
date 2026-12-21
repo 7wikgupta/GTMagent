@@ -130,6 +130,15 @@ def mentions_company(item: Item, s: Subject) -> bool:
     return s.domain.lower() in blob or re.search(rf"\b{re.escape(s.company.lower())}\b", blob) is not None
 
 
+def only_in_passing(item: Item, s: Subject) -> bool:
+    """A web page that names the company in a sidebar or list isn't a source about it, and its date is another story's."""
+    if item.source_type != "web":
+        return False
+    host = (urlsplit(item.url).hostname or "").lower()
+    own = host == s.domain.lower() or host.endswith("." + s.domain.lower())
+    return not own and re.search(rf"\b{re.escape(s.company.lower())}\b", item.title.lower()) is None
+
+
 def url_works(url: str, http: httpx.Client) -> bool:
     """Sites that refuse bots still have a real page; 404, 410 and dead domains don't."""
     if urlsplit(url).scheme not in ("http", "https"):
@@ -195,6 +204,8 @@ def judge(row: dict[str, Any], items: list[Item], s: Subject, cfg: ResearchCfg, 
     f.text, f.quote, f.source_url = text[:400], quote[:400], it.url
     if not row.get("is_match") or not mentions_company(it, s) and it.source_type != "jobs":
         return f.drop("about a different company or person")
+    if not person and only_in_passing(it, s):
+        return f.drop("only mentions the company in passing")
     if not text or not quote_on_page(quote, normalize(f"{it.title}\n{it.text}")):
         return f.drop("quote not found in the source")
     if f.relevance < cfg.min_relevance and not f.signals:

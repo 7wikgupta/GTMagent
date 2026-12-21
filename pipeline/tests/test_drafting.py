@@ -116,6 +116,14 @@ def test_good_email_passes_and_reads_in_order(pitch, settings):
     assert pitch.stage_framing["series_a"].ask in body
 
 
+def test_ai_companies_get_the_ai_question(pitch, settings):
+    d = choose(pitch, [], [rf(signals=["ai_product"])])
+    e = ck.assemble(answer(angle="ai_governance", value=("Sprinto covers AI governance, such as ISO 42001.",
+                                                         ["ai_governance"])), pitch, d, "Ada")
+    assert "Are buyers asking how you handle AI yet?" in e.body and "SOC 2 on your roadmap" not in e.body
+    assert all(c["ok"] for c in ck.run_checks(e, pitch, d, settings.pipeline.drafting, "Ada"))
+
+
 @pytest.mark.parametrize("data,check", [
     (answer(opener=("Saw the London office.", [])), "sourced"),
     (answer(bridge=("Buyers ask more questions.", ["R9"])), "sources_exist"),
