@@ -25,7 +25,7 @@ DEFAULT_STAGES: list[Stage] = [Discover(), Qualify(), EnrichContacts(), StoreOut
 
 
 def run_pipeline(settings: Settings, store, *, betterfetch, llm, hunter=None, shadow_fetcher=None,
-                 discovery_http=None, job_boards=None, raw_store=None, alerts=None, trigger: str = "schedule",
+                 discovery_http=None, job_boards=None, raw_store=None, research_raw_store=None, alerts=None, trigger: str = "schedule",
                  limit: int | None = None, stages: list[Stage] | None = None,
                  github_run_url: str | None = None) -> int:
     run_date = datetime.now(RUN_TZ).date()
@@ -36,7 +36,7 @@ def run_pipeline(settings: Settings, store, *, betterfetch, llm, hunter=None, sh
     ctx = RunContext(settings=settings, store=store, run_id=run_id, run_date=run_date, trigger=trigger,
                      limit=limit or settings.pipeline.shortlist_size, betterfetch=betterfetch, hunter=hunter,
                      llm=llm, shadow_fetcher=shadow_fetcher, discovery_http=discovery_http, job_boards=job_boards,
-                     raw_store=raw_store, alerts=alerts, executor=executor, org_id=org_id)
+                     raw_store=raw_store, research_raw_store=research_raw_store, alerts=alerts, executor=executor, org_id=org_id)
     code = EXIT_OK
     with context(run_id=run_id):
         log.info("run_start", trigger=trigger, run_date=str(run_date), shortlist_size=ctx.limit,

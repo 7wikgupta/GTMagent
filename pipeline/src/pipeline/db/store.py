@@ -266,3 +266,140 @@ class Store:
     def record_alert(self, kind: str, channel: str, ok: bool, error: str | None = None) -> None:
         self.c.execute("insert into alerts_sent (kind, day, channel, ok, error) values (%s, %s, %s, %s, %s)",
                        (kind, datetime.now(timezone.utc).date(), channel, ok, error))
+
+    # ── Phase 2: drafting jobs ─────────────────────────────────────────────
+    def claim_draft_job(self, job_id: str) -> dict | None:
+        """Only one worker can move a job out of 'queued'."""
+        got = self.c.execute(
+            "update draft_jobs set state = 'researching', started_at = now(), heartbeat_at = now() "
+            "where id = %s and state = 'queued' returning id", (job_id,)).fetchone()
+        if not got:
+            return None
+        # The contact's email address is left out on purpose: nothing in this job needs it.
+        return self.c.execute(
+            """select j.id, j.contact_id, j.company_id, c.name as company_name, c.domain, c.funding_stage,
+                      c.status as company_status, k.first_name, k.last_name, k.position, k.matched_tier,
+                      exists (select 1 from drafts d where d.contact_id = k.id) as has_draft
+               from draft_jobs j join companies c on c.id = j.company_id join contacts k on k.id = j.contact_id
+               where j.id = %s""", (job_id,)).fetchone()
+
+    def update_draft_job(self, job_id: str, state: str | None, progress: dict) -> None:
+        self.c.execute("update draft_jobs set state = coalesce(%s, state), progress = %s, heartbeat_at = now() "
+                       "where id = %s", (state, _j(progress), job_id))
+
+    def _save_trace(self, job_id: str, draft_id: str | None, t: dict) -> None:
+        self.c.execute(
+            "insert into draft_traces (job_id, draft_id, decision, research, generation, timings) "
+            "values (%s, %s, %s, %s, %s, %s)",
+            (job_id, draft_id, _j(t["decision"]), _j(t["research"]), _j(t["generation"]), _j(t["timings"])))
+
+    def fail_draft_job(self, job_id: str, error: str, detail: str, trace: dict) -> None:
+        with self.c.transaction():
+            self.c.execute("update draft_jobs set state = 'draft_failed', error = %s, error_detail = %s, "
+                           "finished_at = now(), heartbeat_at = now() where id = %s", (error, detail, job_id))
+            self._save_trace(job_id, None, trace)
+
+    def save_draft(self, job: dict, email: Any, trace: dict, *, kind: str, hook: dict, signal_id: str | None,
+                   angle: str, stage: str, contact_level: str | None, proof_point_id: str | None,
+                   research_run_id: str | None, prompt_version: str, model: str) -> str:
+        """Draft, sentences, trace and job state together, or not at all."""
+        claims, used = [], {"research_fact": [], "evidence": []}
+        for i, s in enumerate(email.sentences):
+            ids = [{"type": x["type"], "id": x["id"]} for x in s.sources if x["type"] in used]
+            if ids:
+                claims.append({"position": i, "claim": s.text, "sources": ids})
+            for x in ids:
+                if x["id"] not in used[x["type"]]:
+                    used[x["type"]].append(x["id"])
+        with self.c.transaction():
+            did = str(self.c.execute(
+                """insert into drafts (job_id, contact_id, company_id, research_run_id, subject, body, word_count,
+                     sign_off, signal_id, angle, stage, contact_level, value_point_id, proof_point_id, personalisation,
+                     personalisation_hook, claims_used, research_fact_ids, evidence_ids, prompt_version, model)
+                   values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   returning id""",
+                (job["id"], job["contact_id"], job["company_id"], research_run_id, email.subject, email.body,
+                 email.words, email.sign_off, signal_id, angle, stage, contact_level, angle, proof_point_id, kind,
+                 _j(hook), _j(claims), _j(used["research_fact"]), _j(used["evidence"]), prompt_version,
+                 model)).fetchone()["id"])
+            for i, s in enumerate(email.sentences):
+                self.c.execute("insert into draft_sentences (draft_id, position, text, role, sources, why) "
+                               "values (%s, %s, %s, %s, %s, %s)", (did, i, s.text, s.role, _j(s.sources), s.why))
+            self._save_trace(str(job["id"]), did, trace)
+            self.c.execute("update draft_jobs set state = 'pending', finished_at = now(), heartbeat_at = now() "
+                           "where id = %s", (job["id"],))
+        return did
+
+    # ── Phase 2: research ──────────────────────────────────────────────────
+    def reusable_research(self, contact_id: str, days: int) -> dict | None:
+        return self.c.execute(
+            "select id, research_status from research_runs where contact_id = %s "
+            "and research_status in ('ok', 'partial') and started_at > now() - make_interval(days => %s) "
+            "order by started_at desc limit 1", (contact_id, days)).fetchone()
+
+    def start_research(self, company_id: str, contact_id: str, commit: str) -> str:
+        return str(self.c.execute(
+            "insert into research_runs (company_id, contact_id, tool_commit) values (%s, %s, %s) returning id",
+            (company_id, contact_id, commit)).fetchone()["id"])
+
+    def finish_research(self, run_id: str, status: str, sources: list[dict], raw_path: str | None,
+                        facts: list[Any], company_id: str) -> None:
+        with self.c.transaction():
+            self.c.execute("update research_runs set research_status = %s, sources = %s, raw_path = %s, "
+                           "finished_at = now() where id = %s", (status, _j(sources), raw_path, run_id))
+            for f in facts:
+                self.c.execute(
+                    """insert into research_facts (research_run_id, company_id, text, quote, source_url, source_type,
+                         published_at, about, authored_by_person, sensitive_topic, relevance, signals, kept, drop_reason)
+                       values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (run_id, company_id, f.text, f.quote, f.source_url, f.source_type, f.published_at, f.about,
+                     f.authored_by_person, f.sensitive_topic, f.relevance, _j(f.signals), f.kept, f.drop_reason))
+
+    def usable_research_facts(self, run_id: str, days: int) -> list[dict]:
+        # The date is checked again because research can be reused days later.
+        return self.c.execute(
+            "select * from research_facts where research_run_id = %s and kept "
+            "and published_at >= current_date - %s::int order by relevance desc, published_at desc, id",
+            (run_id, days)).fetchall()
+
+    def latest_evidence_facts(self, company_id: str) -> list[dict]:
+        """Facts from the newest run that assessed this company."""
+        return self.c.execute(
+            """select f.id, f.field, f.value, f.quote, f.source_url, f.provenance
+               from evidence_facts f join evidence e on e.id = f.evidence_id
+               where e.company_id = %s and e.run_id = (select run_id from evidence where company_id = %s
+                                                       order by created_at desc limit 1)
+               order by e.question_id, f.field, f.id""", (company_id, company_id)).fetchall()
+
+    def buyer(self, company_id: str) -> str | None:
+        return next((str(r["value"]) for r in self.latest_evidence_facts(company_id) if r["field"] == "buyer"), None)
+
+    def funding_events(self, company_id: str) -> list[dict]:
+        return self.c.execute("select article_title, article_url, published_at from funding_events "
+                              "where company_id = %s", (company_id,)).fetchall()
+
+    def record_source_usage(self, sources: list[str]) -> None:
+        for s in sorted(set(sources)):
+            self.c.execute("insert into source_usage (source, calls) values (%s, %s)", (s, sources.count(s)))
+
+    def source_calls_this_month(self, source: str) -> int:
+        return int(self.c.execute(
+            "select coalesce(sum(calls), 0) as n from source_usage where source = %s "
+            "and used_at >= date_trunc('month', now())", (source,)).fetchone()["n"])
+
+    def old_research_raw(self, days: int) -> list[dict]:
+        return self.c.execute(
+            "select id, raw_path from research_runs where raw_path is not null "
+            "and started_at < now() - make_interval(days => %s) limit 1000", (days,)).fetchall()
+
+    def clear_research_raw(self, ids: list[str]) -> None:
+        self.c.execute("update research_runs set raw_path = null where id = any(%s::uuid[])", (ids,))
+
+    def delete_old_person_facts(self, days: int) -> int:
+        """Facts about people that no draft used. Traces of failed attempts can quote them, so those go too."""
+        self.c.execute("delete from draft_traces where draft_id is null "
+                       "and created_at < now() - make_interval(days => %s)", (days,))
+        return self.c.execute(
+            """delete from research_facts f where f.about = 'person_professional'
+               and f.created_at < now() - make_interval(days => %s)
+               and not exists (select 1 from drafts d where d.research_fact_ids ? f.id::text)""", (days,)).rowcount

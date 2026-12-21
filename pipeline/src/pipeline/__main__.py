@@ -1,6 +1,7 @@
 """CLI.
 
   python -m pipeline run [--limit N] [--trigger manual|local|schedule] [--no-shadow]
+  python -m pipeline draft --job ID   # research + draft one email (started by the dashboard button)
   python -m pipeline migrate
   python -m pipeline check          # validate config + reach every API (no credits spent)
   python -m pipeline allow-domain <domain or exact address> <client|team> [--org-slug S --org-name N]
@@ -71,10 +72,43 @@ def cmd_run(args) -> int:
     alerts = Dispatcher(settings.env, store)
     try:
         return run_pipeline(settings, store, alerts=alerts, trigger=args.trigger, limit=args.limit,
-                            github_run_url=settings.env.github_run_url, **clients)
+                            research_raw_store=_research_raw_store(settings), github_run_url=settings.env.github_run_url, **clients)
     except Exception as e:  # failure before the run row exists (e.g. DB down)
         log.exception("run_crashed", error=str(e))
         return EXIT_FAILED
+
+
+def _research_raw_store(settings):
+    from .storage.raw_texts import RawTextStore
+    env = settings.env
+    if not (env.supabase_url and env.supabase_service_role_key):
+        return None
+    rs = RawTextStore(env.supabase_url, env.supabase_service_role_key, settings.pipeline.research.raw_bucket)
+    try:
+        rs.ensure_bucket()
+        return rs
+    except Exception as e:
+        log.warn("research_raw_store_unavailable", error=type(e).__name__)
+        return None
+
+
+def cmd_draft(args) -> int:
+    from .db.store import Store, connect
+    from .drafting.job import run_draft_job
+    from .drafting.pitch import load_pitch
+    from .extract.gemini import GeminiClient
+
+    try:
+        settings = load_settings()
+        settings.env.require("database_url", "gemini_api_key", "gemini_model")
+        pitch, blockers = load_pitch()
+        llm = GeminiClient(settings.env.gemini_api_key, settings.env.gemini_model, settings.pipeline.gemini)
+        ok = run_draft_job(args.job, settings, Store(connect(settings.env.database_url)), llm, pitch, blockers,
+                           raw_store=_research_raw_store(settings))
+        return 0 if ok else 1
+    except Exception as e:      # no traceback: these logs are public
+        log.error("draft_command_failed", error=type(e).__name__)
+        return 1
 
 
 def cmd_migrate(_args) -> int:
@@ -156,6 +190,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--limit", type=int, default=None, help="shortlist size for this run (default: config)")
     r.add_argument("--trigger", default="local", choices=["schedule", "manual", "local"])
     r.add_argument("--no-shadow", action="store_true", help="disable the shadow fetcher for this run")
+    d = sub.add_parser("draft", help="research and draft one email for a queued job")
+    d.add_argument("--job", required=True)
     sub.add_parser("migrate")
     sub.add_parser("check")
     a = sub.add_parser("allow-domain")
@@ -171,7 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "run" and not hasattr(args, "limit"):
         args = ap.parse_args(["run", *(argv or [])])
     try:
-        return {"run": cmd_run, "migrate": cmd_migrate, "check": cmd_check, "allow-domain": cmd_allow_domain,
+        return {"run": cmd_run, "draft": cmd_draft, "migrate": cmd_migrate, "check": cmd_check, "allow-domain": cmd_allow_domain,
                 "set-plan": cmd_set_plan}[cmd](args)
     except ConfigError as e:
         log.error("config_error", error=str(e))

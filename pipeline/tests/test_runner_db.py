@@ -234,5 +234,5 @@ def test_evidence_trail_records_skipped_page_reason(settings, store):
     answers = {"https://a.io/": b2b("a.io")["https://a.io/"]}
     answers["https://a.io/"]["stage"] = {}
     go(settings, store, FakeBF(routes), FakeLLM(answers))
-    pf = store.c.execute("select * from page_fetches where not ok").fetchall()
-    assert pf and pf[0]["error_detail"] == "blocked by site" and pf[0]["label"] == "/careers"
+    pf = store.c.execute("select * from page_fetches where not ok and label = '/careers'").fetchall()
+    assert pf and pf[0]["error_detail"] == "blocked by site"

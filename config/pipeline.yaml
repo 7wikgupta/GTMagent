@@ -44,3 +44,23 @@ raw_texts:
 
 alerts:
   dashboard_url_env: DASHBOARD_URL
+
+research:                     # Phase 2 (D40-D46)
+  days: 30
+  reuse_days: 7               # a retry within this window reuses earlier research
+  tool_timeout_s: 90          # per last30days search; two run in parallel
+  company_sources: [jobs, hackernews]
+  person_sources: [hackernews, youtube]
+  google_news: true
+  brave_monthly_limit: 900    # $5 free credit is about 1,000 searches; stop before it
+  max_items: 40               # results sent to Gemini per draft
+  min_relevance: 1            # 0-3; facts below this are dropped
+  raw_bucket: research-raw
+  retention_days: 30
+
+drafting:
+  max_drafts_per_day: 20
+  max_words: 150              # the email must be under this
+  max_company_facts: 2        # D44
+  max_facts_in_prompt: 8
+  temperature: 0.4

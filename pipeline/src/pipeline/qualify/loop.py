@@ -126,6 +126,7 @@ class Qualifier:
         q_fetches: dict[str, int] = {q.id: 0 for q in qs}
         q_pages: dict[str, list[PageAttempt]] = {q.id: [] for q in qs}
         footers: dict[str, bool] = {}
+        unclear: set[str] = set()   # questions where absence can't count as "no" (D47)
         attempts: list[PageAttempt] = []
         pages: list[PrimaryPage] = []
         shadow_tasks: list[ShadowTask] = []
@@ -179,6 +180,9 @@ class Qualifier:
             footers[url] = res.footer_present
             for qid in owners:
                 q_fetches[qid] += 1
+                rx = self._q(qid).absence_is_answer.unless_text
+                if rx and re.search(rx, f"{res.text}\n{res.footer}"):
+                    unclear.add(qid)
             page = PrimaryPage(url, label, res, [q.id for q in open_qs])
             if open_qs:
                 try:
@@ -252,7 +256,8 @@ class Qualifier:
         # 4. finalize
         outcomes: dict[str, QuestionOutcome] = {}
         for q in qs:
-            outcomes[q.id] = engine.finalize_question(q, facts[q.id], q_pages[q.id], footers, q_fetches[q.id])
+            outcomes[q.id] = engine.finalize_question(q, facts[q.id], q_pages[q.id], footers, q_fetches[q.id],
+                                                      q.id in unclear)
         v = engine.verdict(self.emap, outcomes, attempts)
         return QualifyResult(v, pages, shadow_tasks)
 

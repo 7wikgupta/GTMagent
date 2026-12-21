@@ -6,6 +6,8 @@ import { evidenceFor } from "@/lib/queries";
 import { displayStatus, STATUS } from "@/lib/status";
 import { Badge, Card, CardHeader, fmtDate } from "@/components/ui";
 import { EvidenceTrail } from "@/components/evidence-trail";
+import { contactDraftStates, draftReadiness } from "@/lib/drafts";
+import { ContactDraft } from "./contact-draft";
 import { StatusForm } from "./status-form";
 
 export default async function CompanyDetail({ params }: { params: Promise<{ id: string }> }) {
@@ -23,7 +25,7 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
   ]);
   const ds = displayStatus(c.status, c.contact_status);
   const st = STATUS[ds] ?? { label: ds, tone: "grey" as const };
-  const contact = contacts[0];
+  const drafting = await contactDraftStates(contacts.map((k) => k.id as string), viewer.role === "team");
 
   return (
     <div className="space-y-6">
@@ -47,29 +49,6 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
           </div>
           <div className="space-y-6">
             <section>
-              <h3 className="mb-2 text-sm font-semibold">Point of contact</h3>
-              {contact ? (
-                <div className="rounded-lg border border-line p-3 text-sm">
-                  <div className="font-medium">{[contact.first_name, contact.last_name].filter(Boolean).join(" ") || "—"}</div>
-                  <div className="text-muted">{contact.position ?? "—"}</div>
-                  <div>{contact.email}</div>
-                  <div className="text-xs text-muted">
-                    Hunter confidence {contact.confidence ?? "—"}% · {contact.match_type === "fallback" ? "fallback match (no role in the POC list found)" : contact.matched_tier}
-                  </div>
-                </div>
-              ) : c.status === "flagged" ? (
-                <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-                  No contact yet: looked up when the flag is cleared. Outreach can&apos;t be sent to this company until then.
-                </p>
-              ) : c.contact_status === "pending" ? (
-                <p className="text-sm text-muted">Contact lookup pending: retried on the next run.</p>
-              ) : c.contact_status === "not_found" ? (
-                <p className="text-sm text-muted">No contact found.</p>
-              ) : (
-                <p className="text-sm text-muted">No contact (only qualified companies get a lookup).</p>
-              )}
-            </section>
-            <section>
               <h3 className="mb-2 text-sm font-semibold">Change status</h3>
               <StatusForm id={id} current={c.status} />
               <p className="mt-2 text-xs text-muted">Signed in as {viewer.email}. Every change is logged.</p>
@@ -87,6 +66,41 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
             </section>
           </div>
         </div>
+      </Card>
+      <Card>
+        <CardHeader
+          title="Contacts and outreach"
+          sub="Drafts are written on request, from this company's evidence and the last 30 days of research. Nothing is sent."
+        />
+        {contacts.length ? (
+          <ul className="divide-y divide-line">
+            {contacts.map((k) => (
+              <li key={k.id} className="flex flex-wrap items-start gap-4 p-5">
+                <div className="min-w-60 flex-1 text-sm">
+                  <div className="text-base font-semibold">{[k.first_name, k.last_name].filter(Boolean).join(" ") || "—"}</div>
+                  <div>{k.position ?? "—"} · {k.email}</div>
+                  <div className="text-xs text-muted">
+                    Hunter confidence {k.confidence ?? "—"}% · {k.match_type === "fallback" ? "fallback match (no role in the POC list found)" : k.matched_tier}
+                  </div>
+                </div>
+                <ContactDraft
+                  contactId={k.id}
+                  companyId={id}
+                  initial={drafting[k.id] ?? null}
+                  notReady={draftReadiness(viewer.role)}
+                  allowed={c.status === "qualified"}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="p-5 text-sm text-muted">
+            {c.status === "flagged" ? "No contact yet: looked up when the flag is cleared."
+              : c.contact_status === "pending" ? "Contact lookup pending: retried on the next run."
+              : c.contact_status === "not_found" ? "No contact found."
+              : "No contact (only qualified companies get a lookup)."}
+          </p>
+        )}
       </Card>
       <Card>
         <CardHeader title="Status history" />

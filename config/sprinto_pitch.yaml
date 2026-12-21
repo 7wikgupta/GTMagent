@@ -1,0 +1,137 @@
+# Sprinto pitch: first draft (21 Dec 2026)
+# Sources: sprinto.com homepage and the AWS Marketplace listing, both read 21 Dec 2026.
+# Anything marked CONFIRM must be checked with Sprinto before drafting runs.
+# Drafting refuses to run while any field contains "CONFIRM" or "TODO".
+
+what_sprinto_does: >
+  Sprinto automates compliance for SaaS companies: it continuously monitors security
+  controls, collects audit evidence automatically, and keeps the company audit-ready
+  for SOC 2, ISO 27001 and other frameworks from one platform.
+
+# Written for our ICP: Series A–C B2B SaaS, not yet certified, starting to sell to
+# larger customers. Each point is a problem the buyer has, not a feature list.
+value_points:
+  - id: unblock_deals
+    point: >
+      Gets you to SOC 2 or ISO 27001 without a dedicated compliance team, so security
+      reviews stop stalling deals with larger customers.
+  - id: automated_evidence
+    point: >
+      Collects audit evidence and monitors controls automatically, instead of
+      engineers gathering screenshots before every audit.
+  - id: one_platform_many_frameworks
+    point: >
+      Covers SOC 2, ISO 27001, GDPR, HIPAA and more from one set of controls, so
+      adding a second framework later isn't starting over.
+  - id: faster_security_reviews
+    point: >
+      A Trust Center plus security-questionnaire automation, so prospects' security
+      questionnaires take less of your team's time.
+
+  - id: ai_governance
+    point: >
+      Covers AI governance too (e.g. ISO 42001, spotting unapproved AI tools), for
+      companies whose buyers are starting to ask how they handle AI.
+    source: sprinto.com homepage (21 Dec 2026)
+
+# ---------------------------------------------------------------------------
+# HOW THE ANGLE IS CHOSEN
+# Code picks the angle from evidence + research signals (rules below), so it's
+# testable and measurable. Gemini only writes the email around the chosen angle.
+# Every rule only re-frames claims already in this file. No new claims.
+# ---------------------------------------------------------------------------
+
+# Pain signals: detected from the Evidence Map + research facts.
+# Each maps to the value point(s) that answer it. First matching signal wins (by priority).
+signals:
+  - id: enterprise_push
+    priority: 1
+    detected_when: enterprise tier on pricing page, OR research mentions a large-customer win / moving upmarket
+    angle: unblock_deals
+  - id: hiring_security_or_compliance
+    priority: 2
+    detected_when: open roles for security / compliance / GRC, OR job posts mentioning SOC 2 / ISO 27001
+    angle: automated_evidence          # "before you hire a team to do it by hand..."
+  - id: questionnaire_pain
+    priority: 3
+    detected_when: the person or company publicly mentions security questionnaires / vendor reviews
+    angle: faster_security_reviews
+  - id: new_market_or_regulated_vertical
+    priority: 4
+    detected_when: expansion to EU/UK (GDPR), healthcare customers (HIPAA), payments (PCI DSS)
+    angle: one_platform_many_frameworks
+  - id: ai_product
+    priority: 5
+    detected_when: the company sells an AI product or recently launched AI features
+    angle: ai_governance
+  - id: fresh_funding
+    priority: 6
+    detected_when: a funding round announced in the last 30 days
+    angle: unblock_deals               # new money → selling upmarket next
+fallback_angle: unblock_deals          # no signal found
+
+# Stage framing: changes the emphasis and the ask, not the facts.
+stage_framing:
+  series_a:
+    their_situation: first enterprise prospects asking for SOC 2; no compliance person; engineers doing it
+    emphasis: getting certified without a dedicated team or slowing the roadmap
+    ask: "Is SOC 2 on your roadmap this year?"
+  series_b:
+    their_situation: enterprise deals in the pipeline; security reviews slowing sales; maybe a first security hire
+    emphasis: security reviews not stalling deals; keeping evidence current without manual work
+    ask: "Are security reviews slowing any deals right now?"
+  series_c:
+    their_situation: multiple frameworks, more regions, a small security/GRC team stretched thin
+    emphasis: one set of controls across frameworks; less manual work for the existing team
+    ask: "Is a second framework (ISO 27001, GDPR, HIPAA) coming up?"
+  unknown_stage:
+    their_situation: unclear
+    emphasis: use the signal's angle only
+    ask: "Is a security certification on your roadmap this year?"
+
+# Contact level: what this person cares about (from Phase 1's POC order).
+contact_framing:
+  compliance_lead: audit effort, evidence, staying continuously compliant
+  security_lead: control monitoring, less manual evidence work, fewer questionnaires
+  cto: engineering time saved, not slowing the roadmap
+  ceo: deals unblocked, speed to revenue
+
+# Use at most ONE proof point per email.
+proof_points:
+  - claim: "Trusted by 4,000+ companies"
+    source: sprinto.com homepage (21 Dec 2026)
+    status: CONFIRM still current and approved for outbound use
+  - claim: "Rated 4.7/5 on G2"
+    source: sprinto.com homepage (21 Dec 2026)
+    status: CONFIRM current rating
+  - claim: "Used by companies like HackerRank, Whatfix and Anaconda"
+    source: sprinto.com homepage customer logos (21 Dec 2026)
+    status: CONFIRM Sprinto allows naming these customers in cold email
+
+# Plain and peer-to-peer. NOT the website's bold marketing voice.
+tone: >
+  Plain, specific and brief, like a knowledgeable peer, not a marketer. One idea per
+  email. No hype, no fear-mongering, no exclamation marks. Ask one low-effort question
+  at the end (e.g. whether SOC 2 is on their roadmap this year).
+
+banned_phrases:
+  - "autonomous trust"            # website slogan; sounds like a slogan in cold email
+  - "categorically different"
+  - "game-changer"
+  - "revolutionize"
+  - "I hope this email finds you well"
+  - "just following up"
+  - "synergy"
+  - "you're losing deals"         # fear claim we can't back up for a specific company
+  - "in weeks"                    # no specific timelines: Sprinto's site gives none
+  - "guaranteed"
+
+opt_out_line: >
+  If this isn't relevant, just reply "no" and I won't email again.
+
+sender_name_and_title: TODO, the Sprinto person these emails go out from (name, title)
+
+# Rules the drafter must follow when using this file:
+#  - Never state a Sprinto claim that isn't in this file.
+#  - No specific audit timelines, prices or discounts.
+#  - Don't name a Sprinto customer unless its proof point is confirmed.

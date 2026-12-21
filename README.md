@@ -1,4 +1,4 @@
-# Sprinto Lead Discovery: Phase 1
+# Sprinto Lead Discovery
 
 Every weekday at 8:00 AM IST the pipeline:
 1. **Finds** Series A–C B2B software companies in funding news.
@@ -7,7 +7,7 @@ Every weekday at 8:00 AM IST the pipeline:
 4. **Stores** a daily record that the dashboard shows.
 
 ```
-discover ──► qualify ──► enrich_contacts ──► store        (Phase 2 adds draft_outreach here)
+discover ──► qualify ──► enrich_contacts ──► store 
  RSS +        BetterFetch      Hunter.io          Supabase Postgres + Storage
  Gemini       (+ shadow        (qualified only)        ▲
               scraper, logged                          │ reads
@@ -74,6 +74,7 @@ All secrets come from env vars: `.env` locally, GitHub Secrets/Variables in Acti
 | `DATABASE_URL` | ✓ | ✓ | Supabase **pooler** URL (IPv4). Pipeline: session pooler `:5432`; Vercel: transaction pooler `:6543`. |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | ✓ | ✓ | Raw page texts in Storage (bucket `raw-pages`, created automatically) |
 | `GEMINI_API_KEY` | ✓ | | |
+| `BRAVE_API_KEY` | ✓ | | Optional: web search for drafts. Skipped when missing. GitHub: Secret |
 | `GEMINI_MODEL` | ✓ | | e.g. the newest GA Flash model on your key |
 | `BETTERFETCH_API_KEY` | ✓ | ✓ | Dashboard uses it only for "Check balance" (server-side) |
 | `HUNTER_API_KEY` | ✓ | ✓ | Dashboard uses it when a flag is cleared |
@@ -83,7 +84,7 @@ All secrets come from env vars: `.env` locally, GitHub Secrets/Variables in Acti
 | `DASHBOARD_URL` | ✓ | | Link in alerts |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` | | ✓ | |
 | `COMPARISON_PASSWORD` | | ✓ | Extra password for the Fetcher comparison page |
-| `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO` | | ✓ | Run now button |
+| `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO` | | ✓ | Run now and Draft email buttons |
 | `UPGRADE_CONTACT_URL` | | ✓ | "Contact us to upgrade" link |
 
 ---
@@ -105,7 +106,7 @@ Exit codes: `0` completed · `2` stopped (out of page credits) · `1` failed.
 
 1. Push this repo to GitHub.
 2. **Settings → Secrets and variables → Actions**:
-   - **Secrets:** `DATABASE_URL`, `GEMINI_API_KEY`, `BETTERFETCH_API_KEY`, `HUNTER_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SLACK_WEBHOOK_URL`, `GMAIL_SMTP_USER`, `GMAIL_APP_PASSWORD`.
+   - **Secrets:** `DATABASE_URL`, `GEMINI_API_KEY`, `BETTERFETCH_API_KEY`, `HUNTER_API_KEY`, `BRAVE_API_KEY` (optional), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SLACK_WEBHOOK_URL`, `GMAIL_SMTP_USER`, `GMAIL_APP_PASSWORD`.
    - **Variables:** `GEMINI_MODEL`, `ALERT_EMAILS`, `DASHBOARD_URL`, `SHADOW_FETCHER_ENABLED`.
 3. `.github/workflows/pipeline.yml` runs at 02:30 UTC Monday–Friday. It also has `workflow_dispatch`, so you can trigger it from the Actions tab, or with the dashboard's Run now button.
 4. A run that stops for credits or fails exits non-zero. GitHub's failure email then notifies the repo owner.
@@ -129,7 +130,7 @@ Exit codes: `0` completed · `2` stopped (out of page credits) · `1` failed.
 
 **Access:**
 - Roles are enforced on the server: every page and API route checks the user's role in the database.
-- A `client` user who opens `/internal/*` is sent to a 403 page, and internal APIs return 403.
+- A `client` user who opens `/internal/*` gets a 403, from pages and APIs alike.
 - The Fetcher comparison page also needs `COMPARISON_PASSWORD`.
 
 ---
@@ -166,7 +167,27 @@ Check a change with `uv run python -m pipeline check`. An invalid config fails b
 - **Contact pending:** qualified, but Hunter had no credits; retried on the next run.
 - **People's changes stick:** a status a person set is never overwritten by a run. Every change is in `status_changes`.
 
-## 8. Tests
+## 8. Research and email drafts (Phase 2)
+
+"Draft email" on a company page creates a job and starts `.github/workflows/draft.yml`:
+
+1. **Research:** the last 30 days, about the company and the contact's own public work.
+2. **Angle:** code picks it from `config/sprinto_pitch.yaml`, by signal priority.
+3. **Draft:** Gemini writes one email. Every line is checked against its source; one retry, then it fails.
+4. **Save:** the draft is locked, with a full trace (**Draft traces**, team only).
+
+Nothing is sent: review and sending are Phase 3.
+
+- **Before the first deploy with Phase 2:** apply the migration (`uv run python -m pipeline migrate`) *before* the dashboard goes live, because company pages read the new tables.
+- **Pitch file:** drafting is blocked while any field except a proof point says `CONFIRM` or `TODO`. To use a proof point, set its `status` to start with `confirmed`. The repo is public, so the file is too.
+- **Sources:** job boards, Google News, Hacker News, YouTube (contacts only), and Brave web search if `BRAVE_API_KEY` is set. Change them under `research:` in `config/pipeline.yaml`. Usage is counted in the `source_usage` table.
+- **last30days** is copied into `pipeline/vendor/last30days`, pinned to the commit in its `PINNED` file. There's nothing to install. To update it, replace `scripts/` with the new commit's, change `PINNED`, and rerun the tests: we read its raw JSON, which can change between versions.
+- **Privacy:** about a contact, only things they published themselves, never sensitive topics. Unused facts about people and all raw results are deleted after 30 days.
+- **Run one by hand:** `uv run python -m pipeline draft --job <draft_jobs id>`
+
+---
+
+## 9. Tests
 ```bash
 cd pipeline && uv run pytest        # rules, loop, shadow isolation, credits, idempotency (embedded Postgres)
 cd dashboard && npm test            # POC picker parity, server-side role guards

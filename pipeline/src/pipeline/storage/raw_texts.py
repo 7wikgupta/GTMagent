@@ -37,6 +37,18 @@ class RawTextStore:
             log.warn("raw_text_upload_failed", url=url, fetcher=fetcher, error=str(e)[:200])
             return None
 
+    def put_object(self, path: str, text: str) -> bool:
+        """Research output (D43). Logs no path or content: Actions logs are public."""
+        try:
+            r = self.http.post(f"{self.base}/object/{self.bucket}/{path}",
+                               headers={**self.h, "Content-Type": "application/gzip", "x-upsert": "true"},
+                               content=gzip.compress(text.encode("utf-8")))
+            r.raise_for_status()
+            return True
+        except httpx.HTTPError as e:
+            log.warn("research_raw_upload_failed", error=type(e).__name__)
+            return False
+
     def delete(self, paths: list[str]) -> None:
         if not paths:
             return

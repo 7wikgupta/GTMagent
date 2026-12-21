@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
+import { pitchBlockers } from "./pitch-readiness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const cfgDir = process.env.CONFIG_DIR || join(here, "..", "..", "config");
@@ -22,6 +23,8 @@ const out = {
   questions: ev.questions.map((q) => ({ id: q.id, question: q.question })),
   shortlistSize: pipe.shortlist_size,
   pagesPerCompany: pipe.betterfetch?.estimated_pages_per_company ?? 5,
+  pitchBlockers: pitchBlockers(read("sprinto_pitch.yaml")),
+  maxDraftsPerDay: pipe.drafting?.max_drafts_per_day ?? 20,
   lowBalanceThreshold: pipe.betterfetch?.low_balance_threshold ?? 200,
 };
 mkdirSync(join(here, "..", "src", "generated"), { recursive: true });

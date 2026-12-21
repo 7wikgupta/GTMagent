@@ -98,7 +98,7 @@ def assess(question: Question, facts: list[Fact]) -> str:
 
 
 def absence_answers(question: Question, pages_for_q: list[PageAttempt], footers: dict[str, bool],
-                    facts: list[Fact]) -> bool:
+                    facts: list[Fact], unclear: bool = False) -> bool:
     """D38: a fetched page that names nothing for this question counts as 'No'.
 
     Only applies when the question has absence_is_answer enabled, at least one
@@ -106,7 +106,7 @@ def absence_answers(question: Question, pages_for_q: list[PageAttempt], footers:
     and no fact for its sufficient fields was found.
     """
     rule = question.absence_is_answer
-    if not rule.enabled:
+    if not rule.enabled or unclear:
         return False
     relevant = question.sufficient_when.fields()
     if any(f.field in relevant and f.value not in (None, [], "") for f in facts):
@@ -118,7 +118,8 @@ def absence_answers(question: Question, pages_for_q: list[PageAttempt], footers:
 
 
 def finalize_question(question: Question, facts: list[Fact], pages_for_q: list[PageAttempt],
-                      footers: dict[str, bool], fetches_used: int) -> QuestionOutcome:
+                      footers: dict[str, bool], fetches_used: int, unclear: bool = False) -> QuestionOutcome:
+    """`unclear`: a page matched the question's absence_is_answer.unless_text (D47)."""
     result = assess(question, facts)
     if result == "short_circuit":
         return QuestionOutcome(question.id, "short_circuit", facts,
@@ -126,13 +127,15 @@ def finalize_question(question: Question, facts: list[Fact], pages_for_q: list[P
                                fetches_used=fetches_used)
     if result == "answered":
         return QuestionOutcome(question.id, "answered", facts, fetches_used=fetches_used)
-    if absence_answers(question, pages_for_q, footers, facts):
+    if absence_answers(question, pages_for_q, footers, facts, unclear):
         src = next(p.url for p in pages_for_q if p.ok)
         absence = Fact(question.id, "_absence", None, None, src, provenance="absence")
         return QuestionOutcome(question.id, "answered", facts + [absence],
                                note=question.absence_is_answer.label, fetches_used=fetches_used)
     skipped = [p for p in pages_for_q if not p.ok]
     note = question.if_unanswered.note
+    if unclear:
+        note = f"{note} (has a trust center, but no certification could be read from it)"
     if skipped:
         reasons = "; ".join(f"couldn't fetch {p.path_label}: {p.error_detail or p.error}" for p in skipped)
         note = f"{note} ({reasons})"

@@ -4,6 +4,7 @@ import type { NextConfig } from "next";
 // reads live data, so there is nothing to prerender (see docs/DECISIONS.md, B4).
 const nextConfig: NextConfig = {
   cacheComponents: false,
+  experimental: { authInterrupts: true }, // forbidden() → a real 403 for team-only pages
   turbopack: {
     rules: {
       "*.css": {

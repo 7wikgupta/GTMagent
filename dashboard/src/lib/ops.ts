@@ -78,6 +78,44 @@ export function githubConfig() {
     token: process.env.GITHUB_DISPATCH_TOKEN,
     repo: process.env.GITHUB_REPO, // "owner/name"
     workflow: process.env.GITHUB_WORKFLOW_FILE ?? "pipeline.yml",
+    draftWorkflow: process.env.GITHUB_DRAFT_WORKFLOW_FILE ?? "draft.yml",
     ref: process.env.GITHUB_REF_NAME ?? "main",
   };
+}
+
+export type Dispatch =
+  | { ok: true; runsUrl: string; runUrl: string | null }
+  | { ok: false; reason: "not_configured" | "token" | "rejected"; detail: string };
+
+/** Starts a GitHub workflow. A rejected token also alerts the team on Slack. Never throws. */
+export async function dispatchWorkflow(workflow: string, inputs: Record<string, string>, what: string): Promise<Dispatch> {
+  const gh = githubConfig();
+  if (!gh.token || !gh.repo) {
+    return { ok: false, reason: "not_configured", detail: "GITHUB_DISPATCH_TOKEN / GITHUB_REPO missing in Vercel" };
+  }
+  try {
+    const r = await fetch(`https://api.github.com/repos/${gh.repo}/actions/workflows/${workflow}/dispatches`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${gh.token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ ref: gh.ref, inputs }),
+    });
+    if (r.status === 401 || r.status === 403) {
+      await slackAlert(`${what} failed: GitHub token rejected`, [
+        `GitHub returned ${r.status} for the workflow dispatch.`,
+        "Generate a new fine-grained token (this repo only, Actions: read and write) and update GITHUB_DISPATCH_TOKEN in Vercel.",
+      ]);
+      return { ok: false, reason: "token", detail: `GitHub returned ${r.status}` };
+    }
+    if (!r.ok) return { ok: false, reason: "rejected", detail: `(${r.status}): ${(await r.text()).slice(0, 200)}` };
+    // Newer API versions may return run details; 204 has no body.
+    const j = await r.json().catch(() => null);
+    return { ok: true, runsUrl: `https://github.com/${gh.repo}/actions/workflows/${workflow}`, runUrl: j?.html_url ?? null };
+  } catch {
+    return { ok: false, reason: "rejected", detail: "couldn't reach GitHub" };
+  }
 }

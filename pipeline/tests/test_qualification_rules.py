@@ -15,6 +15,15 @@ from pipeline.signals.base import SignalResult
 from .conftest import FixtureFetcher, extractor
 
 B = "https://beta.io"
+
+
+@pytest.fixture
+def emap(settings):
+    """Most tests here aim at one rule, so Q1 stays on the homepage. D47 tests raise it."""
+    settings.evidence.question("certified").fetch_limit = 1
+    return settings.evidence
+
+
 B2B_BETA = {"b2b_saas": {
     "buyer": ("finance teams", "spend management for finance teams"),
     "buyer_type": ("business", "Beta Ops helps CFOs and finance teams"),
@@ -80,6 +89,31 @@ def test_q1_limit_homepage_counts_so_security_never_fetched(emap, settings):
     res, f = run(emap, settings, {f"{B}/": "home_clean.html"}, {f"{B}/": B2B_BETA})
     assert f"{B}/security" not in f.calls and f"{B}/trust" not in f.calls
     assert res.verdict.questions["certified"].fetches_used == 1
+
+
+def test_q1_shipped_config_checks_security_and_trust_pages():
+    from pipeline.config import load_settings
+
+    from .conftest import CONFIG, empty_env
+    q = load_settings(CONFIG, env=empty_env()).evidence.question("certified")
+    assert q.fetch_limit == 3 and [p.page for p in q.where_it_lives] == ["homepage", "/security", "/trust"]
+
+
+def test_q1_certification_only_on_security_page_drops(emap, settings):
+    emap.question("certified").fetch_limit = 3
+    answers = {f"{B}/": B2B_BETA,
+               f"{B}/security": {"certified": {"certifications": (["SOC 2 Type II"], "SOC 2 Type II certified")}}}
+    res, _ = run(emap, settings, {f"{B}/": "home_clean.html", f"{B}/security": "home_certified.html"}, answers)
+    assert res.verdict.status == "dropped" and res.verdict.reason == "Already certified"
+
+
+def test_q1_trust_center_without_readable_certification_is_flagged(emap, settings):
+    emap.question("certified").fetch_limit = 3
+    seed = [Fact("stage", "funding_stage", "series_b", "raises $40M Series B", "https://techcrunch.com/x", "discovery")]
+    res, _ = run(emap, settings, {f"{B}/": "home_clean.html", f"{B}/trust": "trust_center.html"},
+                 {f"{B}/": B2B_BETA}, seeded=seed)
+    assert res.verdict.status == "qualified" and res.verdict.rank == 2
+    assert "trust center" in res.verdict.flags[0]
 
 
 # ── Q2: B2B SaaS? ──────────────────────────────────────────────────────────

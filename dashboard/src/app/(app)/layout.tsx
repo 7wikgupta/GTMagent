@@ -17,6 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       ? [
           { href: "/internal/credits", label: "Runs & credits" },
           { href: "/internal/comparison", label: "Fetcher comparison" },
+          { href: "/internal/traces", label: "Draft traces" },
           { href: "/internal/run-now", label: "Run now" },
           { href: "/internal/orgs", label: "Organizations" },
         ]

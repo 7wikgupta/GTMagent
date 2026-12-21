@@ -1,0 +1,24 @@
+{
+  "topic": "Ada Example",
+  "generated_at": "2026-12-20T10:00:00Z",
+  "range_from": "2026-11-20",
+  "range_to": "2026-12-20",
+  "source_status": {
+    "hackernews": {"state": "no-results", "items_returned": 0},
+    "youtube": {"state": "ok", "items_returned": 2}
+  },
+  "errors_by_source": {},
+  "warnings": [],
+  "items_by_source": {
+    "youtube": [
+      {"item_id": "y1", "source": "youtube", "title": "Ada Example on why security questionnaires waste everyone's time",
+       "body": "Ada Example, CTO of Beta Ops: security questionnaires ask the same forty things in a different order.",
+       "snippet": "", "author": "Startup Talks", "url": "https://www.youtube.com/watch?v=abc123",
+       "published_at": "2026-12-10", "date_confidence": "high", "engagement": {"views": 900}, "metadata": {}},
+      {"item_id": "y2", "source": "youtube", "title": "Beta Ops review", "body": "Beta Ops walkthrough",
+       "snippet": "", "author": "Some Reviewer", "url": "https://www.youtube.com/watch?v=def456",
+       "published_at": null, "date_confidence": "low", "engagement": {}, "metadata": {}}
+    ],
+    "hackernews": []
+  }
+}

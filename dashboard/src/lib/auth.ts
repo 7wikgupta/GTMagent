@@ -1,6 +1,6 @@
 import "server-only";
 import { currentUser } from "@clerk/nextjs/server";
-import { redirect } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { cache } from "react";
 import { sql } from "./db";
 
@@ -59,10 +59,10 @@ export async function requireViewer(): Promise<Viewer> {
   return v;
 }
 
-/** Pages: team only. Client users get the 403 page. */
+/** Pages: team only. Client users get a real 403 (src/app/forbidden.tsx). */
 export async function requireTeam(): Promise<Viewer> {
   const v = await requireViewer();
-  if (v.role !== "team") redirect("/forbidden");
+  if (v.role !== "team") forbidden();
   return v;
 }
 

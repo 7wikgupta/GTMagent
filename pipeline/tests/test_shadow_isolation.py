@@ -65,7 +65,7 @@ def test_shadow_different_answers_do_not_change_production(emap, settings):
     assert res.verdict.status == "qualified"
     done, _ = compare.collect(res.shadow_tasks, timeout=5)
     by_url = {sp.url: sp for _, sp in done}
-    assert set(by_url) == {p.url for p in res.pages}  # shadow followed the primary's exact path
+    assert set(by_url) == {p.url for p in res.verdict.pages}  # shadow followed the primary's exact path
     row = compare.build_row(emap, res.pages[1], by_url[res.pages[1].url])
     assert row.questions["stage"]["agree"] is False  # shadow gave no stage answer on /careers
     ex.shutdown()

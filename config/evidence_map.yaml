@@ -33,7 +33,7 @@ global:
   extra_page_cap: 4
   # Failed fetches cost no credits but are capped too, so a site full of 404s
   # can't loop forever.
-  max_failed_fetches_per_company: 4
+  max_failed_fetches_per_company: 6
 
 questions:
   - id: certified
@@ -43,7 +43,9 @@ questions:
       - { page: homepage, section: footer }
       - { page: /security, link_match: "(?i)/security\\b|\\bsecurity\\b" }
       - { page: /trust, link_match: "(?i)trust" }
-    fetch_limit: 1
+    # Homepage + security page + trust page (D47). Many companies name their
+    # certifications only there.
+    fetch_limit: 3
     extract:
       - name: certifications
         type: string_list
@@ -61,6 +63,8 @@ questions:
       enabled: true
       requires_footer: true
       label: No certification named on the page (footer checked)
+      # A trust center with no readable certification means "can't tell", not "no".
+      unless_text: "(?i)\\btrust cent(er|re)\\b"
     if_unanswered:
       outcome: qualify_with_flag
       note: Certification status unknown; treated as not certified

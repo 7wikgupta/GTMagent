@@ -3,6 +3,7 @@ loses nothing); this stage drains shadow work, prunes raw texts and closes the r
 from __future__ import annotations
 
 from ..log import context, log
+from ..drafting.job import cleanup
 from .base import RunContext
 from .qualify import Qualify
 
@@ -27,3 +28,4 @@ class StoreOutput:
                         log.info("raw_texts_pruned", objects=len(paths))
                 except Exception as e:
                     log.warn("raw_prune_failed", error=str(e)[:200])
+            cleanup(ctx.store, ctx.research_raw_store, s.pipeline.research.retention_days)

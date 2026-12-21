@@ -1,4 +1,4 @@
-# Decision log: Sprinto Lead Discovery (Phase 1)
+# Decision log: Sprinto Lead Discovery
 
 Every significant choice: what was picked, what was rejected, why, and what we gave up.
 **Decided by** shows whose call it was:
@@ -51,6 +51,7 @@ Format: Decision · Options · Chosen · Why · Tradeoffs accepted · Decided by
 - **Decided by:** Satwik (confirmed 18 Dec) · 16 Dec
 
 ### D6. Loop limit: 4 extra pages per company; the homepage counts toward a question's limit
+> Changed for Q1 by D47 (21 Dec).
 - **Options for the homepage:** not counted toward a question's limit · counted
 - **Chosen:** at most 4 fetches after the homepage (global cap), plus each question's own limit. **The homepage counts** toward a question's own limit.
 - **Effect with the default limits:** Q1 (certified?) and Q2 (B2B SaaS?) are answered from the homepage only (limit 1 each). /security, /trust, /product and /about are only reached if a client raises those limits in config. Q3 (stage) may fetch /careers then /pricing (limit 2).
@@ -255,6 +256,7 @@ Format: Decision · Options · Chosen · Why · Tradeoffs accepted · Decided by
 - **Decided by:** Satwik · 18 Dec
 
 ### D37. Phase 2: flagged company with no contact
+> Settled 21 Dec: see the Phase 2 defaults.
 - **Chosen:** deferred to Phase 2 (block drafting and sending, or allow drafting and block sending). Phase 1 only shows that outreach can't be sent until the flag is cleared.
 - **Decided by:** Satwik · 18 Dec
 
@@ -280,6 +282,79 @@ Format: Decision · Options · Chosen · Why · Tradeoffs accepted · Decided by
 - **Chosen:** status `qualified`, rank 2, with the flag notes shown (e.g. "stage not confirmed"). It gets a Hunter lookup in the run. Only `manual_review` outcomes become `flagged` (rank 3).
 - **Tradeoffs:** spends more of the 50 Hunter credits/month.
 - **Decided by:** Satwik · 18 Dec
+
+---
+
+## Phase 2: research and drafting (21 Dec)
+
+Spec: `docs/phase2-prompt.md`. All of D40–D47 were decided by **Satwik · 21 Dec**.
+
+### D40. When research runs
+| Option | Pros | Cons |
+|---|---|---|
+| **On click (chosen)** | nothing spent on companies nobody drafts for; freshest facts | the first draft takes a few minutes |
+| End of each daily run | ready when someone clicks | spends calls on every qualified company |
+
+Results are reused for 7 days, so "Try again" doesn't repeat the searches.
+
+### D41. Where the job runs
+| Option | Pros | Cons |
+|---|---|---|
+| **GitHub Actions, `draft.yml` (chosen)** | free; same setup as the daily run; no time limit problem | runner start-up time; logs are public because the repo is |
+| Vercel function | faster start | the tool is a Python program with a 30–90 s run; request limits |
+
+Because the logs are public, the workflow gets only a job id and logs only ids, counts and timings.
+
+### D42. What stops drafting
+- **Chosen:** `CONFIRM` or `TODO` in any pitch field blocks drafting, except proof points. An unconfirmed proof point is skipped. To use one, its `status` must start with "confirmed" or "approved".
+- **Rejected:** proof points block too (nothing could be drafted until all three are confirmed).
+
+### D43. Raw tool output
+- **Chosen:** keep all of it for 30 days, person searches included, in the private Storage bucket `research-raw`. Never linked or shown in the dashboard.
+- **Rejected:** keep company searches only; keep nothing.
+- **Tradeoff:** raw files can contain sensitive personal posts. This is the one exception to "never store sensitive text". The facts table, trace, prompts and logs never hold it, and the database refuses a sensitive fact that has text.
+
+### D44. Facts per email
+- **Chosen:** up to 2 company facts, plus at most 1 from the contact's own public work. With a personal opener, 1 company fact.
+- **Rejected:** 1 (thin), 3 or more (reads like a dossier).
+
+### D45. Second test company
+- **Chosen:** take it from a pipeline run. That day's scheduled run had already qualified more companies, so no extra run was made. Tests used Kira and Hercules (sources), then Kira and Tera AI (drafts).
+
+### D46. Research sources
+| Source | Tested on 2 companies, laptop and GitHub | Decision |
+|---|---|---|
+| Job boards | useful: job posts mention SOC 2 and security reviews | **on** (company) |
+| Google News RSS (our own code) | relevant recent stories for both | **on** |
+| Hacker News | mostly nothing; free and fast | **on** |
+| YouTube | wrong companies for company search; some hits for contacts | **on, contacts only** |
+| Brave web search | not tested (needs a key) | **on once `BRAVE_API_KEY` is set** |
+| Keyless web search, Reddit | blocked in both places | off |
+| GitHub | nearly all unrelated | off |
+
+Brave gives $5 of free credit a month (about 1,000 searches) and needs a card on file. We stop at 900 (`research.brave_monthly_limit`). Without a key it is skipped. LinkedIn and X need paid keys, so personal openers will be rare.
+
+### D47. Phase 1 also checks security and trust pages (changes D6 for Q1)
+- **Problem:** the homepage alone missed certifications. Crux's `/security` page states SOC 2 Type 2, yet it qualified.
+- **Chosen:** Q1's fetch limit is 3 (homepage, /security, /trust), up to 2 more page credits per company.
+- **Also:** a trust center that names no readable certification (Hercules) now gives "can't tell", so the company qualifies with a flag instead of counting as "not certified". `max_failed_fetches_per_company` went from 4 to 6, because most sites have neither page.
+- **Not done:** companies already in the database were not reassessed.
+
+### Phase 2 defaults (in the plan Satwik approved)
+1. All 5 value points are kept (the spec says 4). Each email uses one.
+2. The "Compliance / Security lead" tier is split by job title. A fallback contact with no matching level gets no role framing.
+3. The stage's ask and the opt-out line are inserted word for word by code. Gemini never writes them.
+4. One saved draft per contact. "Try again" appears only after a failure.
+5. At most 20 drafts a day (`drafting.max_drafts_per_day`).
+6. Pages that refuse bots (401, 403, 405, 429, 999) count as working links; 404, 410 and dead domains don't.
+7. **Settles D37:** a flagged company can be drafted for only once it is cleared and has a contact.
+
+### Phase 2 build choices (Claude, unconfirmed: review these)
+- **B14. last30days is vendored** in `pipeline/vendor/last30days` at commit `827d1080b3dfde26158dc8705176d3dfbef8061c` (v5.1.0, MIT), unmodified. It runs in a subprocess with an empty home folder and none of our keys, and its own AI reranking is off.
+- **B15. A second Gemini call checks the wording.** Code checks sources, numbers, names and length, but can't tell whether a sentence claims more than its source. Any unsupported line fails the draft. This doubles the calls per attempt.
+- **B16. Only one fact about the contact ever reaches a prompt,** and the opener must use it, so nothing unused about a person is kept with a draft.
+- **B17. `requireTeam()` returns a real 403** for every internal page (it used to redirect). This uses Next's experimental `authInterrupts`.
+- **B18. Facts from Google News link to Google's redirect,** not the publisher's address.
 
 ---
 

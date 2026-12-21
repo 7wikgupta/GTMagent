@@ -50,3 +50,27 @@ test("free-plan run history never selects older runs' data", () => {
   assert.doesNotMatch(freeBranch, /select id/);
   assert.match(freeBranch, /count\(\*\)/);
 });
+
+test("drafting: signed-in users may start and watch, only the team sees traces", () => {
+  const start = readFileSync(join(root, "api/contacts/[id]/draft/route.ts"), "utf8");
+  assert.match(start, /await apiViewer\(\)/);
+  assert.match(start, /draftReadiness\(/); // the pitch guard is enforced on the server too
+  assert.match(start, /\{ job_id: job\.jobId \}/); // nothing else goes into a public workflow run
+  assert.match(readFileSync(join(root, "api/draft-jobs/[id]/route.ts"), "utf8"), /await apiViewer\(\)/);
+  const draft = readFileSync(join(root, "(app)/companies/[id]/drafts/[draftId]/page.tsx"), "utf8");
+  assert.match(draft, /viewer\.role === "team" \? \(\s*<Link href=\{`\/internal\/traces/);
+  assert.doesNotMatch(draft, /t\.generation|t\.research|t\.\*/);
+});
+
+test("team-only pages answer clients with a real 403", () => {
+  assert.match(readFileSync(join(root, "../lib/auth.ts"), "utf8"), /role !== "team"\) forbidden\(\)/);
+  assert.match(readFileSync(join(root, "../../next.config.ts"), "utf8"), /authInterrupts: true/);
+});
+
+test("pitch placeholders block drafting, unconfirmed proof points don't", async () => {
+  const { pitchBlockers } = await import("../scripts/pitch-readiness.mjs");
+  assert.deepEqual(
+    pitchBlockers({ sender: "TODO, name", tone: "ok", value_points: [{ point: "CONFIRM" }], proof_points: [{ status: "CONFIRM" }] }),
+    ["sender", "value_points[0].point"],
+  );
+});

@@ -72,6 +72,23 @@ class GeminiClient:
         except json.JSONDecodeError as e:
             raise GeminiError(f"Gemini returned invalid JSON: {text[:200]}") from e
 
+    def generate_traced(self, prompt: str, schema: dict[str, Any], *, system: str | None = None,
+                        temperature: float | None = None) -> dict[str, Any]:
+        """Like generate_json, plus what the draft trace needs: raw text, tokens, time."""
+        cfg = self._genai.types.GenerateContentConfig(
+            temperature=self.cfg.temperature if temperature is None else temperature,
+            response_mime_type="application/json", response_json_schema=schema, system_instruction=system)
+        t0 = time.monotonic()
+        resp = self._call(lambda: self.client.models.generate_content(model=self.model, contents=prompt, config=cfg))
+        raw, um = resp.text or "", resp.usage_metadata
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as e:
+            raise GeminiError("Gemini returned invalid JSON") from e
+        return {"data": data, "raw": raw, "seconds": round(time.monotonic() - t0, 1),
+                "tokens_in": getattr(um, "prompt_token_count", None) or 0,
+                "tokens_out": getattr(um, "candidates_token_count", None) or 0}
+
     def grounded(self, prompt: str) -> tuple[str, list[str]]:
         """Google Search grounding. Returns (answer text, source URLs)."""
         types = self._genai.types

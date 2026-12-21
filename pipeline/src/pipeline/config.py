@@ -84,6 +84,15 @@ class AbsenceRule(BaseModel):
     enabled: bool = False
     requires_footer: bool = True
     label: str = "Not found on the page"
+    # A page matching this means "can't tell", so absence is not an answer (D47).
+    unless_text: str | None = None
+
+    @field_validator("unless_text")
+    @classmethod
+    def _regex_ok(cls, v: str | None) -> str | None:
+        if v is not None:
+            re.compile(v)
+        return v
 
 
 class UnansweredRule(BaseModel):
@@ -260,6 +269,28 @@ class RawTextsCfg(BaseModel):
     retention_days: int = 90
 
 
+class ResearchCfg(BaseModel):
+    days: int = Field(default=30, ge=1, le=30)   # fixed rule: never older than 30 days
+    reuse_days: int = 7
+    tool_timeout_s: float = 90
+    company_sources: list[str] = ["jobs", "hackernews"]
+    person_sources: list[str] = ["hackernews", "youtube"]
+    google_news: bool = True
+    brave_monthly_limit: int = 900
+    max_items: int = 40
+    min_relevance: int = 1
+    raw_bucket: str = "research-raw"
+    retention_days: int = Field(default=30, ge=1, le=30)
+
+
+class DraftingCfg(BaseModel):
+    max_drafts_per_day: int = 20
+    max_words: int = 150
+    max_company_facts: int = 2
+    max_facts_in_prompt: int = 8
+    temperature: float = 0.4
+
+
 class PipelineCfg(BaseModel):
     shortlist_size: int = Field(default=10, ge=1)
     rediscover_after_days: int = 180
@@ -270,6 +301,8 @@ class PipelineCfg(BaseModel):
     gemini: GeminiCfg = GeminiCfg()
     hunter: HunterCfg = HunterCfg()
     raw_texts: RawTextsCfg = RawTextsCfg()
+    research: ResearchCfg = ResearchCfg()
+    drafting: DraftingCfg = DraftingCfg()
 
 
 # ── Env ─────────────────────────────────────────────────────────────────────
@@ -296,6 +329,7 @@ class Env(BaseModel):
     dashboard_url: str | None
     github_run_url: str | None
     shadow_enabled_override: bool | None
+    brave_api_key: str | None = None
 
     @classmethod
     def load(cls) -> "Env":
@@ -322,6 +356,7 @@ class Env(BaseModel):
             alert_emails=[e.strip() for e in (g("ALERT_EMAILS") or "").split(",") if e.strip()],
             dashboard_url=g("DASHBOARD_URL"),
             github_run_url=run_url,
+            brave_api_key=g("BRAVE_API_KEY"),
             shadow_enabled_override=None if shadow is None else shadow.lower() in ("1", "true", "yes", "on"),
         )
 

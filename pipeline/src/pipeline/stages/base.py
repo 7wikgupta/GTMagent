@@ -29,6 +29,7 @@ class RunContext:
     discovery_http: Any = None
     job_boards: Any = None
     raw_store: Any = None
+    research_raw_store: Any = None   # Phase 2 raw research, cleaned up daily
     alerts: Any = None
     executor: ThreadPoolExecutor | None = None
     org_id: str | None = None

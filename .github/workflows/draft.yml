@@ -1,0 +1,46 @@
+name: Draft email
+
+# Started by the "Draft email" button. The repo is public, so its logs are too:
+# the only input is a job id, and the job logs only ids, counts and timings.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Draft job id"
+        required: true
+
+run-name: Draft email
+
+concurrency:
+  group: draft-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: pip install uv
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev
+      - name: Research and draft
+        run: uv run python -m pipeline draft --job "$JOB_ID"
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
