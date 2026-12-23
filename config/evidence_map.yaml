@@ -119,7 +119,8 @@ questions:
     # The careers page comes first because one request answers headcount,
     # seniority and often funding.
     where_it_lives:
-      - { page: /careers, link_match: "(?i)(careers?|jobs|join-?us|work-with-us|hiring)" }
+      # "/join" alone counts as careers (earendil.com/join/, 23 Dec); "/join-waitlist" and a bare "Join" button don't.
+      - { page: /careers, link_match: "(?i)(careers?|jobs|join-?us|work-with-us|hiring|/join/?$|join (the|our) team|open roles)" }
       - { page: /pricing, link_match: "(?i)/pricing\\b|\\bpricing\\b|\\bplans\\b" }
       - { page: /customers, link_match: "(?i)/(customers|case-studies|customer-stories)\\b" }
     fetch_limit: 2

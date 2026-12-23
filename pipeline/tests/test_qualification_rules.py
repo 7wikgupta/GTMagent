@@ -269,3 +269,24 @@ def test_homepage_failure_flags_with_reason(emap, settings):
     res, _ = run(emap, settings, {f"{B}/": ("error", "blocked")}, {})
     assert res.verdict.status == "flagged"
     assert "couldn't fetch homepage: blocked by site" in res.verdict.questions["b2b_saas"].note
+
+
+# ── Careers link matching on the shipped config ────────────────────────────
+
+@pytest.mark.parametrize("links, want", [
+    ([{"url": "https://earendil.com/join/", "text": "Join"}], "https://earendil.com/join/"),
+    ([{"url": "https://beta.io/team", "text": "Join our team"}], "https://beta.io/team"),
+    ([{"url": "https://beta.io/company/careers", "text": "Careers"}], "https://beta.io/company/careers"),
+    ([{"url": "https://beta.io/join-waitlist", "text": "Join"}], None),   # a sign-up page, not careers
+    ([{"url": "https://beta.io/signup", "text": "Join now"}], None),
+])
+def test_careers_link_match(links, want):
+    from pipeline.config import load_settings
+
+    from .conftest import CONFIG, empty_env
+    q = load_settings(CONFIG, env=empty_env()).evidence.question("stage")
+    ref = q.where_it_lives[0]
+    domain = links[0]["url"].split("/")[2]
+    qual = Qualifier.__new__(Qualifier)
+    qual.job_boards = None
+    assert qual._resolve(ref, domain, links) == (want or f"https://{domain}/careers")
