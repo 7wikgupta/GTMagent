@@ -40,7 +40,9 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
   const outreach = async (contactIds: string[]): Promise<Map<string, OutreachStatus>> => {
     const m = new Map<string, OutreachStatus>();
     if (!contactIds.length) return m;
-    for (const r of await sql`select contact_id, status from drafts where contact_id = any(${contactIds}::uuid[])`) {
+    // No array parameters: through the transaction pooler (prepare: false) they can stall. The tables are small.
+    const wanted = new Set(contactIds);
+    for (const r of (await sql`select contact_id, status from drafts`).filter((x) => wanted.has(x.contact_id))) {
       const s: OutreachStatus = r.status === "sent_approved" || r.status === "sent_edited" ? "sent" : r.status === "pending" ? "draft_ready" : "not_drafted";
       const rank = { not_drafted: 0, draft_ready: 1, sent: 2, replied: 3, meeting_booked: 4 };
       if (!m.has(r.contact_id) || rank[s] > rank[m.get(r.contact_id)!]) m.set(r.contact_id, s);
@@ -51,7 +53,8 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
           select t.contact_id,
                  bool_or(exists (select 1 from meetings x where x.thread_id = t.id and x.calendar_status <> 'cancelled')) as met,
                  bool_or(exists (select 1 from messages x where x.thread_id = t.id and x.direction = 'inbound')) as replied
-          from threads t where t.contact_id = any(${contactIds}::uuid[]) group by t.contact_id`) {
+          from threads t group by t.contact_id`) {
+          if (!wanted.has(r.contact_id)) continue;
           m.set(r.contact_id, r.met ? "meeting_booked" : r.replied ? "replied" : "sent");
         }
       } catch (e) {
@@ -127,7 +130,10 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         select m.id, m.thread_id, m.direction, m.subject, m.body, m.sent_at,
                r.label, r.reason, r.quote, r.confidence
         from messages m left join agent_readings r on r.message_id = m.id
-        where m.thread_id = any(${threads.map((x) => x.id)}::uuid[]) order by m.sent_at asc`;
+        where m.thread_id in (
+          select x.id from (select t.id, coalesce((select max(mm.sent_at) from messages mm where mm.thread_id = t.id), t.updated_at) as last_at
+                            from threads t order by last_at desc limit 12) x)
+        order by m.sent_at asc`;
       return threads.map((th) => ({
         id: th.id, company: th.company, contact: name(th.first_name, th.last_name), status: th.status, lastAt: iso(th.last_at),
         needsHuman: Boolean(th.escalated), escalationReason: th.escalation_reason ? maskEmailsIn(String(th.escalation_reason)).slice(0, 200) : null,
