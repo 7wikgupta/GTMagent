@@ -10,7 +10,9 @@ declare global {
 function make() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error("DATABASE_URL is not set");
-  return postgres(url, { prepare: false, max: 5, idle_timeout: 20, connect_timeout: 15 });
+  // max_pipeline 1: one query in flight per connection. Supabase's transaction pooler stalled pipelined
+  // queries until Vercel's 300 s timeout (23 Dec); the rest wait their turn in the pool.
+  return postgres(url, { prepare: false, max: 5, max_pipeline: 1, idle_timeout: 20, connect_timeout: 15 });
 }
 
 export const sql = globalThis.__sql ?? (globalThis.__sql = make());
