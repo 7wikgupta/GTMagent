@@ -140,6 +140,7 @@ export type LiveSnapshot = {
     meetingsBooked: number | null;
     avgReplySeconds: number | null;
     disagreement: { score: number; drafts: number } | null;
+    agentCostInr: number | null; // Gemini spend of the reply agent, summed over every conversation
   };
   companies: Section<LiveCompany[]>;
   review: Section<LiveDraft[]>;

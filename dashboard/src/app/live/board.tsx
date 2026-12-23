@@ -317,13 +317,15 @@ export function LiveBoard({ first }: { first: LiveSnapshot | null }) {
         <div className="rounded-xl border border-line bg-surface p-10 text-center text-muted">Connecting to live data…</div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
             <Counter label="Emails sent" value={dash(c?.emailsSent)} hint={c?.emailsSent == null ? "coming online" : "to the test inbox"} />
             <Counter label="Replies" value={dash(c?.replies)} hint={c?.replies == null ? "coming online" : "from prospects"} />
             <Counter label="Meetings booked" value={dash(c?.meetingsBooked)} hint={c?.meetingsBooked == null ? "coming online" : "on the calendar"} />
             <Counter label="Avg agent reply time" value={c?.avgReplySeconds == null ? "—" : `${dash(c.avgReplySeconds)}s`} hint={c?.replies == null ? "coming online" : c?.avgReplySeconds == null ? "no replies yet" : "from reply to our answer"} />
             <Counter label="Disagreement score" value={c?.disagreement ? (c.disagreement.drafts ? c.disagreement.score : "—") : "—"}
               hint={c?.disagreement ? `0–100, lower is better · ${c.disagreement.drafts} draft${c.disagreement.drafts === 1 ? "" : "s"}` : "coming online"} />
+            <Counter label="Agent cost" value={c?.agentCostInr == null ? "—" : `₹${c.agentCostInr.toFixed(2)}`}
+              hint={c?.agentCostInr == null ? "coming online" : "Gemini, reading and replying"} />
           </div>
 
           <div className="grid gap-5 lg:grid-cols-5">

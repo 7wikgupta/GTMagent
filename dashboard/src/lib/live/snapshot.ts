@@ -97,6 +97,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         return null;
       }
     })(),
+    () => num(p4, "agent_cost", async () => Number((await sql`select coalesce(sum(cost_inr), 0) as n from threads`)[0].n)),
     () => section(t.has("companies") && t.has("contacts"), "companies", async (): Promise<LiveCompany[]> => {
       const rows = await sql`
         select c.id, c.name, c.funding_stage, c.status, c.status_reason,
@@ -161,8 +162,8 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
   ];
   const out: unknown[] = [];
   for (const step of steps) out.push(await step());
-  const [emailsSent, replies, meetingsBooked, avgReplySeconds, disagreement, companies, review, conversations, actions, meetings] = out as [
-    number | null, number | null, number | null, number | null, LiveSnapshot["counters"]["disagreement"],
+  const [emailsSent, replies, meetingsBooked, avgReplySeconds, disagreement, agentCostInr, companies, review, conversations, actions, meetings] = out as [
+    number | null, number | null, number | null, number | null, LiveSnapshot["counters"]["disagreement"], number | null,
     Section<LiveCompany[]>, Section<LiveDraft[]>, Section<LiveThread[]>, Section<LiveAction[]>, Section<LiveMeeting[]>];
 
   let agent: LiveSnapshot["agent"] = null;
@@ -176,7 +177,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
   return {
     generatedAt: new Date().toISOString(),
     agent,
-    counters: { emailsSent, replies, meetingsBooked, avgReplySeconds, disagreement },
+    counters: { emailsSent, replies, meetingsBooked, avgReplySeconds, disagreement, agentCostInr },
     companies, review, conversations, actions, meetings,
   };
 }
@@ -186,7 +187,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
 const LIMIT_MS = 10_000;
 const offline = (): LiveSnapshot => ({
   generatedAt: new Date().toISOString(), agent: null,
-  counters: { emailsSent: null, replies: null, meetingsBooked: null, avgReplySeconds: null, disagreement: null },
+  counters: { emailsSent: null, replies: null, meetingsBooked: null, avgReplySeconds: null, disagreement: null, agentCostInr: null },
   companies: { available: false }, review: { available: false }, conversations: { available: false },
   actions: { available: false }, meetings: { available: false },
 });
