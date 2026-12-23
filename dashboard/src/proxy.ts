@@ -6,7 +6,17 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 // /live and /api/live are the public, read-only demo board (masked data only).
 const isPublic = createRouteMatcher(["/sign-in(.*)", "/no-access", "/live", "/api/live"]);
 
+// OPEN_TEAM_VIEW=true (demo): no sign-in, everyone sees the team view, and nothing can be changed:
+// every request other than GET/HEAD is refused here, which covers API routes and server actions alike.
+const open = process.env.OPEN_TEAM_VIEW === "true";
+
 export default clerkMiddleware(async (auth, req) => {
+  if (open) {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      return Response.json({ error: "Read-only demo: changes are turned off" }, { status: 403 });
+    }
+    return;
+  }
   if (!isPublic(req)) await auth.protect();
 });
 
