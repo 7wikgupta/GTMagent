@@ -155,10 +155,11 @@ def collect(s: Subject, cfg: ResearchCfg, *, brave_key: str | None = None, brave
                                          "results": 0}
         return items, [{"source": name, "search": kind, **row, "seconds": round(time.monotonic() - t0, 1)}], raw
 
-    jobs: dict[str, Callable[[], tuple]] = {
-        "tool_company": lambda: _tool("company", s, cfg, runner),
-        "tool_person": lambda: _tool("person", s, cfg, runner),
-    }
+    jobs: dict[str, Callable[[], tuple]] = {}
+    if cfg.company_sources:         # an empty list skips last30days for that search
+        jobs["tool_company"] = lambda: _tool("company", s, cfg, runner)
+    if cfg.person_sources:
+        jobs["tool_person"] = lambda: _tool("person", s, cfg, runner)
     if cfg.google_news:
         for k in ("company", "person"):
             jobs[f"news_{k}"] = lambda k=k: simple("news", k, lambda: _google_news(k, s, cfg, http))

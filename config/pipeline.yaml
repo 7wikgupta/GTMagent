@@ -49,8 +49,9 @@ research:                     # Phase 2 (D40-D46)
   days: 30
   reuse_days: 7               # a retry within this window reuses earlier research
   tool_timeout_s: 90          # per last30days search; two run in parallel
-  company_sources: [jobs, hackernews]
-  person_sources: [hackernews, youtube]
+  # Hacker News and YouTube dropped (D99): almost no hits in 5 runs, and their person searches took ~42 s and timed out.
+  company_sources: [jobs]
+  person_sources: []
   google_news: true
   brave_monthly_limit: 900    # $5 free credit is about 1,000 searches; stop before it
   max_items: 40               # results sent to Gemini per draft

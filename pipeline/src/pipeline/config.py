@@ -274,8 +274,8 @@ class ResearchCfg(BaseModel):
     days: int = Field(default=30, ge=1, le=30)   # fixed rule: never older than 30 days
     reuse_days: int = 7
     tool_timeout_s: float = 90
-    company_sources: list[str] = ["jobs", "hackernews"]
-    person_sources: list[str] = ["hackernews", "youtube"]
+    company_sources: list[str] = ["jobs"]
+    person_sources: list[str] = []      # empty: the person search skips last30days
     google_news: bool = True
     brave_monthly_limit: int = 900
     max_items: int = 40

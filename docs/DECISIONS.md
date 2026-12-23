@@ -646,3 +646,9 @@ Spec: `docs/phase4-prompt.md`. Eval spec: `docs/EVAL_CASES.md` (84 cases, DP1–
 - **Why:** the Google Cloud setup got stuck, and the live run shouldn't depend on it.
 - **Swap back:** with `GOOGLE_*` and `GOOGLE_CALENDAR_ID` set, the Google client replaces it (still to build).
 - **Decided by:** Claude · 23 Dec
+
+### D99. Research drops Hacker News and YouTube
+- **Chosen:** last30days runs only the jobs source for companies, and nothing for contacts. Google News and Brave web search still cover both.
+- **Why:** in the first 5 research runs (21–23 Dec), Hacker News found 3 results in total and YouTube 2. Their person searches took about 42 s each and timed out on Aleph, making that run partial. Web, news and jobs found nearly every kept fact.
+- **Effect:** research takes seconds instead of about 70 s. Talks a contact gave on YouTube are no longer found.
+- **Decided by:** Satwik · 23 Dec

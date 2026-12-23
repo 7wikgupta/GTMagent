@@ -94,6 +94,7 @@ def test_parses_saved_tool_output():
 
 
 def test_one_failed_search_is_partial_and_the_rest_is_kept(cfg):
+    cfg.company_sources, cfg.person_sources = ["jobs", "hackernews"], ["hackernews", "youtube"]  # the saved fixture's sources
     http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500)))
     got = collect(S, cfg, http=http, runner=fixture_run, today=TODAY)
     assert got.status == "partial" and len(got.items) == 2
@@ -235,3 +236,25 @@ def test_recent_funding_news_becomes_a_fact(cfg):
                     datetime(2026, 12, d, tzinfo=timezone.utc) if d else None}
     assert funding_facts([ev(15)], cfg, TODAY)[0].signals == ["fresh_funding"]
     assert funding_facts([ev(None)], cfg, TODAY) == []
+
+
+
+def test_empty_source_list_skips_the_tool(cfg):
+    """D99: the person search has no last30days sources, so the tool runs only for the company."""
+    cfg.person_sources = []
+    calls = []
+    def runner(kind, *a, **kw):
+        calls.append(kind)
+        return fixture_run(kind, *a, **kw)
+    http = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(500)))
+    got = collect(S, cfg, http=http, runner=runner, today=TODAY)
+    assert calls == ["company"]
+    assert not any(s["search"] == "person" and s["source"] in ("hackernews", "youtube") for s in got.sources)
+
+
+def test_shipped_config_drops_hackernews_and_youtube():
+    from pipeline.config import load_settings
+
+    from .conftest import CONFIG, empty_env
+    r = load_settings(CONFIG, env=empty_env()).pipeline.research
+    assert r.company_sources == ["jobs"] and r.person_sources == []

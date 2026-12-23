@@ -185,7 +185,7 @@ Phase 2 sends nothing; section 9 covers review and sending.
 
 - **Before the first deploy with Phase 2:** apply the migration (`uv run python -m pipeline migrate`) *before* the dashboard goes live, because company pages read the new tables.
 - **Pitch file:** drafting is blocked while any field except a proof point says `CONFIRM` or `TODO`. To use a proof point, set its `status` to start with `confirmed`. The repo is public, so the file is too.
-- **Sources:** job boards, Google News, Hacker News, YouTube (contacts only), and Brave web search if `BRAVE_API_KEY` is set. Change them under `research:` in `config/pipeline.yaml`. Usage is counted in the `source_usage` table.
+- **Sources:** job boards (through last30days), Google News, and Brave web search if `BRAVE_API_KEY` is set. Hacker News and YouTube were dropped (D99). Change them under `research:` in `config/pipeline.yaml`. Usage is counted in the `source_usage` table.
 - **last30days** is copied into `pipeline/vendor/last30days`, pinned to the commit in its `PINNED` file. There's nothing to install. To update it, replace `scripts/` with the new commit's, change `PINNED`, and rerun the tests: we read its raw JSON, which can change between versions.
 - **Privacy:** about a contact, only things they published themselves, never sensitive topics. Unused facts about people and all raw results are deleted after 30 days.
 - **Run one by hand:** `uv run python -m pipeline draft --job <draft_jobs id>`
