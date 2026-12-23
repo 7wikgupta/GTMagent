@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
@@ -46,7 +46,9 @@ class Agent:
             self.db.update_thread(m["thread_id"], escalated=True, escalation_reason="worker stopped mid-reply", status="escalated")
         self.hand_off_silent()
         ours = self.db.our_message_ids()
-        found = find_replies(self.box, ours, self.db.seen_message_ids(), self.allowed_from)
+        since = (self.now() - timedelta(days=self.cfg.search_days)).strftime("%d-%b-%Y")
+        found = find_replies(self.box, ours, self.db.seen_message_ids(), self.allowed_from, since=since,
+                             header_search=self.cfg.header_search)
         for f in found:
             t = self.db.thread_by_our_id(f.thread_key)
             if t is None:

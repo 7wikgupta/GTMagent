@@ -310,6 +310,8 @@ class FeedbackCfg(BaseModel):
 class AgentCfg(BaseModel):
     """Phase 4 reply agent (D83–D88). Caps and windows are set here, never improvised (rule 7)."""
     poll_seconds: int = Field(default=10, ge=2)
+    search_days: int = 3              # the inbox search looks only at mail from the last N days
+    header_search: bool = False       # In-Reply-To search times out on Gmail; search FROM the test inbox instead
     heartbeat_seconds: int = Field(default=30, ge=5)
     counter_proposal_cap: int = Field(default=2, ge=1)
     silence_minutes: int = Field(default=10, ge=1)

@@ -34,15 +34,17 @@ def _q(v: str) -> str:
     return '"' + v.replace("\\", "").replace('"', "") + '"'
 
 
-def find_replies(box: Mailbox, ours: set[str], seen: set[str], from_allowed: list[str]) -> list[Found]:
+def find_replies(box: Mailbox, ours: set[str], seen: set[str], from_allowed: list[str], since: str | None = None,
+                 header_search: bool = True) -> list[Found]:
     """New replies to our Message-IDs. `seen` holds Message-IDs already stored (they're skipped without a body fetch)."""
     if not ours:
         return []
     uids: list[str] = []
-    for mid in sorted(ours):
-        uids += box.search("OR", "HEADER", "In-Reply-To", _q(mid), "HEADER", "References", _q(mid))
+    recent = ("SINCE", since) if since else ()     # a whole-inbox header search times out on a big Gmail
+    for mid in sorted(ours) if header_search else []:   # Gmail's HEADER search is slow on a big inbox (23 Dec)
+        uids += box.search("OR", "HEADER", "In-Reply-To", _q(mid), "HEADER", "References", _q(mid), *recent)
     for addr in from_allowed:                       # fallback: only the allowlisted test inbox's own messages
-        uids += box.search("FROM", _q(addr))
+        uids += box.search("FROM", _q(addr), *recent)
     out: list[Found] = []
     for uid in dict.fromkeys(uids):                 # de-duplicated, in order
         head = box.fetch(uid, THREAD_HEADERS).decode("utf-8", "replace")
@@ -70,7 +72,7 @@ class ImapMailbox:
 
     def _conn(self) -> imaplib.IMAP4_SSL:
         if self.c is None:
-            c = imaplib.IMAP4_SSL(self.host, 993, timeout=20)
+            c = imaplib.IMAP4_SSL(self.host, 993, timeout=60)
             c.login(self.user, self.password)
             c.select(self.folder, readonly=True)
             self.c = c
