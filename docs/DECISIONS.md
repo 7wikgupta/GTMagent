@@ -652,3 +652,9 @@ Spec: `docs/phase4-prompt.md`. Eval spec: `docs/EVAL_CASES.md` (84 cases, DP1–
 - **Why:** in the first 5 research runs (21–23 Dec), Hacker News found 3 results in total and YouTube 2. Their person searches took about 42 s each and timed out on Aleph, making that run partial. Web, news and jobs found nearly every kept fact.
 - **Effect:** research takes seconds instead of about 70 s. Talks a contact gave on YouTube are no longer found.
 - **Decided by:** Satwik · 23 Dec
+
+### D100. Discovery looks back 7 days, not 2
+- **Chosen:** Google News searches use `when:7d`, news items up to 168 hours old count, and two searches were added: seed rounds and "secures funding".
+- **Why:** the shortlist has 10 slots, but the runs found only 6–12 candidates and shortlisted 2–9. Raising `shortlist_size` would have changed nothing.
+- **Cost:** more Gemini calls in discovery, and up to 10 shortlisted companies × about 5 BetterFetch credits per run. Companies already seen are still skipped for 180 days (D31).
+- **Decided by:** Satwik · 23 Dec

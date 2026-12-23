@@ -2,7 +2,7 @@
 # kinds: techcrunch_rss | google_news_rss | rss | dealroom (disabled: no access)
 # Add any funding-news RSS feed as `kind: rss` without code changes.
 
-max_item_age_hours: 72
+max_item_age_hours: 168   # 7 days (was 72 h): runs found only 6-12 candidates for 10 shortlist slots (23 Dec)
 # Cheap keyword pre-filter before any AI call (case-insensitive, any match).
 prefilter_keywords: [raise, raises, raised, funding, series a, series b, series c, round, backed]
 
@@ -17,12 +17,14 @@ sources:
   - id: google_news_funding
     kind: google_news_rss
     enabled: true
-    # `when:2d` limits results to the last 2 days.
+    # `when:7d` limits results to the last 7 days (was 2; widened 23 Dec).
     queries:
-      - '"raises" "Series A" (SaaS OR B2B OR software) when:2d'
-      - '"raises" "Series B" (SaaS OR B2B OR software) when:2d'
-      - '"raises" "Series C" (SaaS OR B2B OR software) when:2d'
-      - '"funding round" (SaaS OR "B2B software") when:2d'
+      - '"raises" "Series A" (SaaS OR B2B OR software) when:7d'
+      - '"raises" "Series B" (SaaS OR B2B OR software) when:7d'
+      - '"raises" "Series C" (SaaS OR B2B OR software) when:7d'
+      - '"funding round" (SaaS OR "B2B software") when:7d'
+      - '"raises" seed (SaaS OR B2B OR software) when:7d'
+      - '"secures" funding (SaaS OR B2B OR software) when:7d'
     hl: en-US
     gl: US
     ceid: "US:en"
