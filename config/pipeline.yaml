@@ -13,7 +13,12 @@ betterfetch:
   low_balance_threshold: 200  # amber banner + daily alert below this
   render: false               # true forces full JS rendering on every page
 
-shadow:
+fetch:                        # D101-D103
+  free_first: true            # our scraper first (free); BetterFetch when it fails or the page is thin
+  min_free_chars: 500         # a free page shorter than this is fetched again with BetterFetch
+  confirm_with_paid: [certified]   # re-checked with BetterFetch before a company is qualified
+  company_workers: 4          # companies qualified at the same time (free-first only)
+shadow:   # the side-by-side comparison is off while fetch.free_first is on
   # Also controlled by env SHADOW_FETCHER_ENABLED (env wins when set).
   enabled: true
   timeout_s: 20               # per page; never blocks production

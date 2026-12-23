@@ -658,3 +658,26 @@ Spec: `docs/phase4-prompt.md`. Eval spec: `docs/EVAL_CASES.md` (84 cases, DP1–
 - **Why:** the shortlist has 10 slots, but the runs found only 6–12 candidates and shortlisted 2–9. Raising `shortlist_size` would have changed nothing.
 - **Cost:** more Gemini calls in discovery, and up to 10 shortlisted companies × about 5 BetterFetch credits per run. Companies already seen are still skipped for 180 days (D31).
 - **Decided by:** Satwik · 23 Dec
+
+### D101. Free first: our scraper fetches pages, BetterFetch is the fallback
+- **Chosen:** qualification fetches each page with our own scraper (polite, robots.txt, no credits). It falls back to BetterFetch when the free page fails for a reason BetterFetch may get past (timeout, blocked, 403, robots.txt, a page that needs JavaScript) or comes back under 500 characters. A 404 or 410 is final.
+- **Why:** in 79 pages compared side by side (18–23 Dec), our scraper loaded 46 of the 49 pages BetterFetch loaded, and the final verdicts agreed on 33 of 36 companies. On 10 real pages checked on 23 Dec, 8 needed no BetterFetch.
+- **Effect:** BetterFetch credits go only to fallbacks and to D102 checks. The side-by-side comparison is off while this is on, because it would repeat the same free fetch. Set `fetch.free_first: false` to go back.
+- **Decided by:** Satwik · 23 Dec
+
+### D102. A company is qualified only after BetterFetch confirms "Certified?"
+- **Chosen:** before a company is marked qualified, every page the free scraper answered "Certified?" from is fetched again with BetterFetch, and that question is extracted again. If a certification is found, the company is dropped. The check appears in the evidence trail as "(checked with BetterFetch)".
+- **Why:** in the comparison, the free scraper missed 2 certifications that BetterFetch found. Both were companies BetterFetch dropped as certified, but the free text alone would have qualified them, wasting Hunter credits and emails.
+- **Cost:** usually 1–3 credits per qualified company, and nothing for dropped or flagged companies.
+- **Decided by:** Satwik · 23 Dec
+
+### D103. Companies are qualified 4 at a time
+- **Chosen:** with free-first on, the qualify stage runs up to `fetch.company_workers` (4) companies at once. Each company's own pages stay in order, because the scraper waits 2 s between requests to the same site. All database writes happen on the stage's own thread. If credits run out, the flag is set at once, companies not yet started never start, and they wait for the next run, as before.
+- **BetterFetch alone** (`free_first: false`) stays one company at a time, so "credits ran out → no further fetches" stays exact.
+- **Decided by:** Satwik · 23 Dec
+
+### D104. The worker runs draft jobs; GitHub Actions is the fallback
+- **Chosen:** the Phase 4 worker checks for queued draft jobs every 2 s, on its own thread and database connection, and runs them. The dashboard starts the GitHub draft workflow only when the worker's heartbeat is older than 60 s, or when a job is still queued 30 s after it was created. The atomic claim means a job never runs twice.
+- **Why:** most of a draft's 1–3 minutes was the GitHub runner starting up. Research now takes seconds (D99).
+- **Needs:** the worker's host has the same settings as `draft.yml` (Gemini, database, Supabase storage, Brave). `agent.run_draft_jobs: false` turns it off.
+- **Decided by:** Satwik · 23 Dec

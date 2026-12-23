@@ -1,11 +1,18 @@
-"""Stage 2: Qualify. BetterFetch-driven loop per company; shadow logged on the side."""
+"""Stage 2: Qualify. One loop per company, several companies at a time (D103).
+
+Pages come free-first (our scraper, BetterFetch as the fallback and to confirm, D101-D102), or from
+BetterFetch alone with the shadow scraper logged on the side. Workers only fetch and extract;
+every database write happens here, on the stage's own thread.
+"""
 from __future__ import annotations
 
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor, as_completed
 from concurrent.futures import wait as futures_wait
 from datetime import datetime, timezone
 
 from ..extract.gemini import PageExtractor
 from ..fetchers.base import CreditsExhausted
+from ..fetchers.free_first import FreeFirstFetcher
 from ..log import context, log
 from ..models import FetchResult
 from ..qualify import compare
@@ -22,10 +29,16 @@ class Qualify:
         s = ctx.settings
         store = ctx.store
         extractor = PageExtractor(ctx.llm, s.pipeline.gemini)
+        fcfg = s.pipeline.fetch
         shadow = None
-        if s.shadow_enabled and ctx.shadow_fetcher is not None and ctx.executor is not None:
-            shadow = ShadowRunner(ctx.shadow_fetcher, PageExtractor(ctx.llm, s.pipeline.gemini), ctx.executor)
-        q = Qualifier(s.evidence, ctx.betterfetch, extractor, ctx.job_boards, shadow)
+        if ctx.free_fetcher is not None and fcfg.free_first:
+            primary = FreeFirstFetcher(ctx.free_fetcher, ctx.betterfetch, fcfg.min_free_chars)
+            q = Qualifier(s.evidence, primary, extractor, ctx.job_boards, None,
+                          confirm=ctx.betterfetch, confirm_questions=fcfg.confirm_with_paid)
+        else:
+            if s.shadow_enabled and ctx.shadow_fetcher is not None and ctx.executor is not None:
+                shadow = ShadowRunner(ctx.shadow_fetcher, PageExtractor(ctx.llm, s.pipeline.gemini), ctx.executor)
+            q = Qualifier(s.evidence, ctx.betterfetch, extractor, ctx.job_boards, shadow)
         qtext = {x.id: x.question for x in s.evidence.questions}
 
         with context(stage=self.name):
@@ -34,51 +47,79 @@ class Qualify:
                 return
 
             done_today = store.processed_today(ctx.run_date)
+            todo = []
             for i, comp in enumerate(ctx.shortlist):
-                cid, domain = str(comp["id"]), comp["domain"]
-                if domain in done_today:
-                    log.info("skip_already_processed_today", company=domain)
+                if comp["domain"] in done_today:
+                    log.info("skip_already_processed_today", company=comp["domain"])
                     continue
-                with context(company=domain):
-                    log.info("company_start", name=comp["name"], position=i + 1, of=len(ctx.shortlist))
-                    carried = store.seeded_facts(cid)
-                    try:
-                        res = q.run(comp["name"], domain, carried)
-                    except CreditsExhausted as e:
-                        ctx.credits_out = True
-                        ctx.stopped_at = datetime.now(timezone.utc).isoformat()
-                        log.error("credits_exhausted_mid_run", balance=e.balance, detail=str(e))
-                        self._mark_waiting(ctx, ctx.shortlist[i:], "Page-fetch credits ran out during the run")
-                        break
-                    except ExtractionFailed as e:
-                        self._assessment_error(ctx, comp, f"AI extraction failed: {e}")
-                        continue
-                    except Exception as e:  # one company's failure never kills the run
-                        log.exception("company_failed", error=str(e))
-                        self._assessment_error(ctx, comp, f"{type(e).__name__}: {e}")
-                        continue
+                todo.append((i, comp, store.seeded_facts(str(comp["id"]))))   # reads stay on this thread
 
-                    v = res.verdict
-                    store.save_assessment(ctx.run_id, cid, v, qtext)
-                    changed = store.set_status(cid, v.status, rank=v.rank, flags=v.flags, reason=v.reason,
-                                               run_id=ctx.run_id)
-                    store.record_run_company(ctx.run_id, cid, ctx.run_date, status=v.status, rank=v.rank,
-                                             flags=v.flags, reason=v.reason,
-                                             pages=len([p for p in v.pages if p.ok and p.credits]),
-                                             credits=v.credits_used)
-                    store.mark_processed(cid, ctx.run_id)
-                    ctx.counts[{"qualified": "qualified", "flagged": "flagged", "dropped": "dropped"}[v.status]] += 1
-                    ctx.counts["credits_used"] += v.credits_used
-                    log.info("company_done", status=v.status, rank=v.rank, flags=v.flags, reason=v.reason,
-                             credits=v.credits_used, status_written=changed)
-                    if shadow:
-                        carried_all = [f for o in v.questions.values() for f in o.facts
-                                       if f.provenance in ("api", "discovery")]
-                        ctx.shadow_pending.append((cid, res, carried_all))
-                        self.flush_shadow(ctx, wait=0)
+            def work(i: int, comp: dict, carried: list):
+                with context(stage=self.name, company=comp["domain"]):
+                    log.info("company_start", name=comp["name"], position=i + 1, of=len(ctx.shortlist))
+                    if ctx.credits_out:          # another company used the last credit: fetch nothing
+                        raise CancelledError()
+                    try:
+                        return q.run(comp["name"], comp["domain"], carried)
+                    except CreditsExhausted as e:
+                        if not ctx.credits_out:      # set here, at once, so no worker starts another company
+                            ctx.credits_out = True
+                            ctx.stopped_at = datetime.now(timezone.utc).isoformat()
+                            log.error("credits_exhausted_mid_run", balance=e.balance, detail=str(e))
+                        raise
+
+            waiting: list[dict] = []
+            # Parallel only free-first: with BetterFetch alone, one company at a time keeps "credits ran out →
+            # no further fetches" exact, and keeps the shadow comparison's order.
+            parallel = isinstance(q.primary, FreeFirstFetcher)
+            workers = min(fcfg.company_workers, max(1, len(todo))) if parallel else 1
+            with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="qualify") as pool:
+                futs: dict[Future, tuple[int, dict]] = {pool.submit(work, i, c, carried): (i, c) for i, c, carried in todo}
+                for fut in as_completed(futs):
+                    i, comp = futs[fut]
+                    cid, domain = str(comp["id"]), comp["domain"]
+                    with context(company=domain):
+                        try:
+                            res = fut.result()
+                        except (CreditsExhausted, CancelledError):
+                            for f in futs:           # those not started yet never start
+                                f.cancel()
+                            waiting.append(comp)
+                            continue
+                        except ExtractionFailed as e:
+                            self._assessment_error(ctx, comp, f"AI extraction failed: {e}")
+                            continue
+                        except Exception as e:  # one company's failure never kills the run
+                            log.exception("company_failed", error=str(e))
+                            self._assessment_error(ctx, comp, f"{type(e).__name__}: {e}")
+                            continue
+                        self._save(ctx, comp, res, qtext, shadow)
+            if waiting:
+                order = {str(c["id"]): n for n, c in enumerate(ctx.shortlist)}
+                self._mark_waiting(ctx, sorted(waiting, key=lambda c: order[str(c["id"])]),
+                                   "Page-fetch credits ran out during the run")
             store.update_run(ctx.run_id, credits_used=ctx.counts["credits_used"])
 
     # ── helpers ────────────────────────────────────────────────────────────
+    def _save(self, ctx: RunContext, comp: dict, res, qtext: dict, shadow) -> None:
+        store, cid = ctx.store, str(comp["id"])
+        v = res.verdict
+        store.save_assessment(ctx.run_id, cid, v, qtext)
+        changed = store.set_status(cid, v.status, rank=v.rank, flags=v.flags, reason=v.reason, run_id=ctx.run_id)
+        store.record_run_company(ctx.run_id, cid, ctx.run_date, status=v.status, rank=v.rank,
+                                 flags=v.flags, reason=v.reason,
+                                 pages=len([p for p in v.pages if p.ok and p.credits]),
+                                 credits=v.credits_used)
+        store.mark_processed(cid, ctx.run_id)
+        ctx.counts[{"qualified": "qualified", "flagged": "flagged", "dropped": "dropped"}[v.status]] += 1
+        ctx.counts["credits_used"] += v.credits_used
+        log.info("company_done", status=v.status, rank=v.rank, flags=v.flags, reason=v.reason,
+                 credits=v.credits_used, pages=len(v.pages), status_written=changed)
+        if shadow:
+            carried_all = [f for o in v.questions.values() for f in o.facts if f.provenance in ("api", "discovery")]
+            ctx.shadow_pending.append((cid, res, carried_all))
+            self.flush_shadow(ctx, wait=0)
+
     def _mark_waiting(self, ctx: RunContext, comps: list[dict], why: str) -> None:
         for comp in comps:
             cid = str(comp["id"])

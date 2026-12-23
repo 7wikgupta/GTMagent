@@ -43,7 +43,13 @@ def _clients(settings, no_shadow: bool):
         "shadow_fetcher": None,
         "raw_store": None,
     }
-    if settings.shadow_enabled and not no_shadow:
+    out["free_fetcher"] = None
+    if p.fetch.free_first:
+        # D101: our scraper fetches first. The shadow comparison would only repeat it, so it is off.
+        out["free_fetcher"] = ShadowFetcher(PoliteHttp(p.shadow.user_agent, p.shadow.timeout_s,
+                                                       p.shadow.per_domain_delay_s, p.shadow.respect_robots_txt,
+                                                       p.shadow.max_bytes))
+    elif settings.shadow_enabled and not no_shadow:
         out["shadow_fetcher"] = ShadowFetcher(PoliteHttp(p.shadow.user_agent, p.shadow.timeout_s,
                                                          p.shadow.per_domain_delay_s, p.shadow.respect_robots_txt,
                                                          p.shadow.max_bytes))
@@ -119,6 +125,26 @@ def _local_env() -> None:
     load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
 
 
+def _draft_poller(settings, poll_s: float):
+    """D104: the worker also runs draft jobs, on its own thread and database connection."""
+    from .agent.drafts import DraftPoller
+    from .db.store import Store, connect
+    from .drafting.job import run_draft_job
+    from .drafting.pitch import load_pitch
+    from .extract.gemini import GeminiClient
+
+    env = settings.env
+    store = Store(connect(env.database_url))
+    llm = GeminiClient(env.gemini_api_key, env.gemini_model, settings.pipeline.gemini)
+    raw_store = _research_raw_store(settings)
+
+    def run_job(job_id: str) -> bool:
+        pitch, blockers = load_pitch()      # read per job, like a fresh GitHub run would
+        return run_draft_job(job_id, settings, store, llm, pitch, blockers, raw_store=raw_store)
+
+    return DraftPoller(store, run_job, poll_s)
+
+
 def cmd_agent(args) -> int:
     """Phase 4 worker: reads replies to our emails every few seconds and acts on them. One copy at a time."""
     from .agent.db import AgentDB
@@ -165,7 +191,12 @@ def cmd_agent(args) -> int:
                                 cfg=settings.pipeline.agent, invitee=lambda: env.test_inbox_address, now=agent.now,
                                 checkpointer=postgres_checkpointer(env.database_url))
     cfg = settings.pipeline.agent
-    log.info("agent_started", poll_seconds=cfg.poll_seconds, sending_enabled=env.sending_enabled, calendar="backup (db + .ics)")
+    drafts = None
+    if cfg.run_draft_jobs and not args.once:
+        drafts = _draft_poller(settings, cfg.draft_poll_seconds)
+        drafts.start()
+    log.info("agent_started", poll_seconds=cfg.poll_seconds, sending_enabled=env.sending_enabled, calendar="backup (db + .ics)",
+             drafts=drafts is not None)
     if args.once:
         log.info("agent_poll_done", handled=agent.poll())
         return 0

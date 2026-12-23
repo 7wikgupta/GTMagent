@@ -2,6 +2,7 @@ import "server-only";
 import cfg from "@/generated/config.json";
 import type { Role } from "./auth";
 import { sql } from "./db";
+import { dispatchWorkflow, githubConfig } from "./ops";
 import { phase3Ready } from "./schema";
 
 export const ACTIVE = ["queued", "researching", "drafting"];
@@ -94,4 +95,46 @@ export async function createDraftJob(contactId: string, requestedBy: string, rep
       values (${contactId}, ${k.company_id}, ${requestedBy})
       on conflict do nothing returning id`;
   return job ? { jobId: job.id } : { error: "A draft is already being written for this contact.", status: 409 };
+}
+
+// ── Who runs the job (D104) ─────────────────────────────────────────────────
+// The worker picks up queued jobs within seconds. GitHub Actions starts only when the worker is offline,
+// or when a job is still queued after FALLBACK_AFTER (the worker is up but not drafting). The pipeline's
+// claim is atomic, so a job never runs twice.
+const WORKER_FRESH = "60 seconds";   // the worker beats every 30 s
+const FALLBACK_AFTER = "30 seconds";
+
+async function workerOnline(): Promise<boolean> {
+  try {
+    const r = await sql`select 1 from agent_heartbeat where id = 1 and beat_at > now() - ${WORKER_FRESH}::interval`;
+    return r.length > 0;
+  } catch {
+    return false;      // no heartbeat table yet: treat as offline
+  }
+}
+
+async function dispatch(jobId: string): Promise<void> {
+  // The workflow's logs are public, so it only gets the job id.
+  const r = await dispatchWorkflow(githubConfig().draftWorkflow, { job_id: jobId }, "Draft email");
+  if (!r.ok) {
+    await sql`update draft_jobs set state = 'draft_failed', error = 'Drafting couldn''t be started. Please try again later.',
+              error_detail = ${`${r.reason}: ${r.detail}`}, finished_at = now() where id = ${jobId} and state = 'queued'`;
+  }
+}
+
+/** Right after the job is created: leave it to the worker if it's online, else start GitHub Actions. */
+export async function startDraftJob(jobId: string): Promise<void> {
+  if (await workerOnline()) return;
+  await sql`update draft_jobs set progress = progress || '{"dispatched": true}'::jsonb where id = ${jobId}`;
+  await dispatch(jobId);
+}
+
+/** On each progress check: a job still queued after FALLBACK_AFTER goes to GitHub Actions, once. */
+export async function fallbackIfStuck(jobId: string): Promise<void> {
+  const got = await sql`
+    update draft_jobs set progress = progress || '{"dispatched": true}'::jsonb
+    where id = ${jobId} and state = 'queued' and created_at < now() - ${FALLBACK_AFTER}::interval
+      and progress->>'dispatched' is null
+    returning id`;
+  if (got.length) await dispatch(jobId);
 }

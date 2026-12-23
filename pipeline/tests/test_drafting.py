@@ -356,3 +356,28 @@ def test_drafting_still_works_before_migration_003(phase2_store, settings, pitch
     # Applying the rest later works, and 003 can be applied without 004.
     assert migrate(s.c, upto="003") == ["003_review.sql"]
     assert Store(s.c).phase3
+
+
+# ── D104: draft jobs on the worker ──────────────────────────────────────────
+
+def test_worker_runs_a_queued_job_and_github_finds_nothing_left(store, settings, pitch, job):  # noqa: F811
+    from pipeline.agent.drafts import DraftPoller
+    job_id = job()
+    poller = DraftPoller(store, lambda jid: go(store, settings, pitch, jid, LLM([FACT])))
+    assert poller.queued() == [job_id]
+    assert poller.once() == 1
+    assert one(store, "draft_jobs")["state"] == "pending"
+    assert go(store, settings, pitch, job_id, LLM([FACT])) is False     # the fallback runner: already claimed
+    assert store.c.execute("select count(*) as n from drafts").fetchone()["n"] == 1
+    assert poller.queued() == []
+
+
+def test_one_failing_job_does_not_stop_the_poller(store, settings, pitch, job):  # noqa: F811
+    from pipeline.agent.drafts import DraftPoller
+    job()
+    calls = []
+
+    def boom(jid):
+        calls.append(jid)
+        raise RuntimeError("Ada Example")      # never logged: only the error type is
+    assert DraftPoller(store, boom).once() == 0 and len(calls) == 1

@@ -26,6 +26,7 @@ class RunContext:
     hunter: Any = None             # contacts.hunter.Hunter | None
     llm: Any = None                # extract.gemini.GeminiClient
     shadow_fetcher: Any = None
+    free_fetcher: Any = None       # our scraper as the first fetcher (free-first, D101)
     discovery_http: Any = None
     job_boards: Any = None
     raw_store: Any = None

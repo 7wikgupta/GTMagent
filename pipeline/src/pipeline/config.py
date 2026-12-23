@@ -310,6 +310,8 @@ class FeedbackCfg(BaseModel):
 class AgentCfg(BaseModel):
     """Phase 4 reply agent (D83–D88). Caps and windows are set here, never improvised (rule 7)."""
     poll_seconds: int = Field(default=10, ge=2)
+    run_draft_jobs: bool = True       # D104: the worker also runs draft jobs (GitHub Actions is the fallback)
+    draft_poll_seconds: float = Field(default=2.0, ge=0.5)
     search_days: int = 3              # the inbox search looks only at mail from the last N days
     header_search: bool = False       # In-Reply-To search times out on Gmail; search FROM the test inbox instead
     heartbeat_seconds: int = Field(default=30, ge=5)
@@ -333,6 +335,16 @@ class AgentCfg(BaseModel):
     inr_per_usd: float = 85.0
 
 
+class FetchCfg(BaseModel):
+    """How qualification fetches pages (D101-D102)."""
+    free_first: bool = True           # our own scraper first; BetterFetch only when it fails or the page is thin
+    min_free_chars: int = Field(default=500, ge=0)   # a free page shorter than this goes to BetterFetch
+    # Before a company is qualified, these questions are re-checked with BetterFetch on every page the free
+    # scraper answered them from: in 79 compared pages it missed 2 certifications BetterFetch found (23 Dec).
+    confirm_with_paid: list[str] = ["certified"]
+    company_workers: int = Field(default=4, ge=1, le=16)   # companies qualified in parallel
+
+
 class PipelineCfg(BaseModel):
     shortlist_size: int = Field(default=10, ge=1)
     rediscover_after_days: int = 180
@@ -347,6 +359,7 @@ class PipelineCfg(BaseModel):
     drafting: DraftingCfg = DraftingCfg()
     feedback: FeedbackCfg = FeedbackCfg()
     agent: AgentCfg = AgentCfg()
+    fetch: FetchCfg = FetchCfg()
 
 
 # ── Env ─────────────────────────────────────────────────────────────────────

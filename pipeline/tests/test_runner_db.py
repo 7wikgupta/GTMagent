@@ -236,3 +236,55 @@ def test_evidence_trail_records_skipped_page_reason(settings, store):
     go(settings, store, FakeBF(routes), FakeLLM(answers))
     pf = store.c.execute("select * from page_fetches where not ok and label = '/careers'").fetchall()
     assert pf and pf[0]["error_detail"] == "blocked by site"
+
+
+# ── free-first (D101-D103) ──────────────────────────────────────────────────
+
+class Free(FixtureFetcher):
+    """Our scraper in tests: no credits; counts how many fetches overlap."""
+
+    def __init__(self, routes, delay=0.0):
+        super().__init__(routes, name="ours", credits_per_page=0, delay=delay)
+        import threading
+        self._lock, self.now, self.peak = threading.Lock(), 0, 0
+
+    def fetch(self, url):
+        with self._lock:
+            self.now += 1
+            self.peak = max(self.peak, self.now)
+        try:
+            return super().fetch(url)
+        finally:
+            with self._lock:
+                self.now -= 1
+
+
+def test_free_first_qualifies_in_parallel_and_pays_only_to_confirm(settings, store):
+    settings.pipeline.fetch.min_free_chars = 0
+    doms = ["a.io", "b.io", "c.io", "d.io"]
+    queue_companies(store, doms)
+    routes = {f"https://{d}/": "home_clean.html" for d in doms}
+    answers = {k: v for d in doms for k, v in b2b(d).items()}
+    free, bf = Free(routes, delay=0.2), FakeBF(routes)
+    code = go(settings, store, bf, FakeLLM(answers), hunter=FakeHunter(), free_fetcher=free)
+    assert code == EXIT_OK
+    assert all(status(store, d)["status"] == "qualified" for d in doms)
+    assert free.peak > 1                                       # companies ran at the same time
+    assert sorted(bf.calls) == [f"https://{d}/" for d in doms]  # BetterFetch only for the certification check
+    run_row = store.c.execute("select * from runs order by started_at desc limit 1").fetchone()
+    assert run_row["credits_used"] == 4
+
+
+def test_free_first_credits_run_out(settings, store):
+    settings.pipeline.fetch.min_free_chars = 0
+    settings.pipeline.fetch.company_workers = 1                # one at a time: the order is exact
+    queue_companies(store, ["a.io", "b.io", "c.io"])
+    free = Free({f"https://{d}/": "home_clean.html" for d in ("a.io", "b.io", "c.io")})
+    bf = FakeBF({"https://a.io/": "home_clean.html", "https://b.io/": "CREDITS", "https://c.io/": "home_clean.html"})
+    answers = {**b2b("a.io"), **b2b("b.io"), **b2b("c.io")}
+    code = go(settings, store, bf, FakeLLM(answers), hunter=FakeHunter(), alerts=Alerts(), free_fetcher=free)
+    assert code == EXIT_NO_CREDITS
+    assert status(store, "a.io")["status"] == "qualified"
+    assert status(store, "b.io")["status"] == "waiting_for_credits"
+    assert status(store, "c.io")["status"] == "waiting_for_credits"
+    assert "https://c.io/" not in free.calls                   # nothing more is fetched

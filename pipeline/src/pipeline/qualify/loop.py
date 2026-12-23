@@ -112,12 +112,17 @@ class ShadowRunner:
 
 class Qualifier:
     def __init__(self, emap: EvidenceMap, primary: Fetcher, extractor: PageExtractor,
-                 job_boards: JobBoards | None = None, shadow: ShadowRunner | None = None):
+                 job_boards: JobBoards | None = None, shadow: ShadowRunner | None = None,
+                 confirm: Fetcher | None = None, confirm_questions: list[str] | tuple[str, ...] = ()):
         self.emap = emap
         self.primary = primary
         self.extractor = extractor
         self.job_boards = job_boards
         self.shadow = shadow
+        # D102: before qualifying, re-check these questions with `confirm` (BetterFetch) on the pages
+        # the free scraper answered them from.
+        self.confirm = confirm
+        self.confirm_questions = set(confirm_questions)
 
     # ── public ─────────────────────────────────────────────────────────────
     def run(self, company: str, domain: str, seeded: list[Fact] | None = None) -> QualifyResult:
@@ -254,11 +259,51 @@ class Qualifier:
                 check_boards(res.links)
 
         # 4. finalize
-        outcomes: dict[str, QuestionOutcome] = {}
-        for q in qs:
-            outcomes[q.id] = engine.finalize_question(q, facts[q.id], q_pages[q.id], footers, q_fetches[q.id],
-                                                      q.id in unclear)
-        v = engine.verdict(self.emap, outcomes, attempts)
+        def finalize() -> CompanyVerdict:
+            outcomes: dict[str, QuestionOutcome] = {}
+            for q in qs:
+                outcomes[q.id] = engine.finalize_question(q, facts[q.id], q_pages[q.id], footers, q_fetches[q.id],
+                                                          q.id in unclear)
+            return engine.verdict(self.emap, outcomes, attempts)
+
+        v = finalize()
+
+        # 5. confirm (D102): a free page can miss what BetterFetch sees (badges, script-built footers).
+        if v.status == "qualified" and self.confirm and self.confirm_questions:
+            to_check = [q for q in qs if q.id in self.confirm_questions]
+            rechecked = False
+            for page in list(pages):
+                qids = [q.id for q in to_check if q.id in page.questions]
+                if page.result.fetcher != "ours" or not qids:
+                    continue
+                res = self.confirm.fetch(page.url)        # may raise CreditsExhausted → propagates
+                att = PageAttempt(page.url, f"{page.label} (checked with BetterFetch)", qids, res.ok, res.error,
+                                  reason(res.error, res.status) if not res.ok else None, res.credits, res.status)
+                attempts.append(att)
+                for qid in qids:
+                    q_pages[qid].append(att)
+                log.info("page_confirmed", url=page.url, ok=res.ok, credits=res.credits, chars=res.chars)
+                if not res.ok:
+                    continue
+                footers[page.url] = footers.get(page.url, False) or res.footer_present
+                for qid in qids:
+                    rx = self._q(qid).absence_is_answer.unless_text
+                    if rx and re.search(rx, f"{res.text}\n{res.footer}"):
+                        unclear.add(qid)
+                try:
+                    raw = self.extractor.extract(company=company, url=page.url, text=res.text, footer=res.footer,
+                                                 questions=[q for q in to_check if q.id in qids])
+                except GeminiError as e:
+                    raise ExtractionFailed(str(e)) from e
+                kept, dropped = filter_facts(raw, res.text, res.footer)
+                cp = PrimaryPage(page.url, att.path_label, res, qids, kept, dropped)
+                pages.append(cp)
+                for fct in kept:
+                    facts[fct.question_id].append(fct)
+                rechecked = True
+            if rechecked:
+                v = finalize()
+                log.info("confirm_done", status=v.status)
         return QualifyResult(v, pages, shadow_tasks)
 
     # ── helpers ────────────────────────────────────────────────────────────

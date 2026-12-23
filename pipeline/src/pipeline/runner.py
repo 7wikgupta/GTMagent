@@ -24,7 +24,7 @@ DEFAULT_STAGES: list[Stage] = [Discover(), Qualify(), EnrichContacts(), StoreOut
 # Phase 2: DEFAULT_STAGES.append(DraftOutreach())
 
 
-def run_pipeline(settings: Settings, store, *, betterfetch, llm, hunter=None, shadow_fetcher=None,
+def run_pipeline(settings: Settings, store, *, betterfetch, llm, hunter=None, shadow_fetcher=None, free_fetcher=None,
                  discovery_http=None, job_boards=None, raw_store=None, research_raw_store=None, alerts=None, trigger: str = "schedule",
                  limit: int | None = None, stages: list[Stage] | None = None,
                  github_run_url: str | None = None) -> int:
@@ -35,12 +35,12 @@ def run_pipeline(settings: Settings, store, *, betterfetch, llm, hunter=None, sh
     executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="shadow") if shadow_fetcher else None
     ctx = RunContext(settings=settings, store=store, run_id=run_id, run_date=run_date, trigger=trigger,
                      limit=limit or settings.pipeline.shortlist_size, betterfetch=betterfetch, hunter=hunter,
-                     llm=llm, shadow_fetcher=shadow_fetcher, discovery_http=discovery_http, job_boards=job_boards,
+                     llm=llm, shadow_fetcher=shadow_fetcher, free_fetcher=free_fetcher, discovery_http=discovery_http, job_boards=job_boards,
                      raw_store=raw_store, research_raw_store=research_raw_store, alerts=alerts, executor=executor, org_id=org_id)
     code = EXIT_OK
     with context(run_id=run_id):
         log.info("run_start", trigger=trigger, run_date=str(run_date), shortlist_size=ctx.limit,
-                 shadow=settings.shadow_enabled and shadow_fetcher is not None)
+                 shadow=settings.shadow_enabled and shadow_fetcher is not None, free_first=free_fetcher is not None)
         try:
             _prechecks(ctx)
             for st in stages or DEFAULT_STAGES:

@@ -56,7 +56,11 @@ test("drafting: signed-in users may start and watch, only the team sees traces",
   const start = readFileSync(join(root, "api/contacts/[id]/draft/route.ts"), "utf8");
   assert.match(start, /await apiViewer\(\)/);
   assert.match(start, /draftReadiness\(/); // the pitch guard is enforced on the server too
-  assert.match(start, /\{ job_id: job\.jobId \}/); // nothing else goes into a public workflow run
+  assert.match(start, /startDraftJob\(job\.jobId\)/);
+  // nothing but the job id goes into a public workflow run (worker first, GitHub as fallback: D104)
+  const dispatch = readFileSync(join(root, "../lib/drafts.ts"), "utf8");
+  assert.match(dispatch, /\{ job_id: jobId \}/);
+  assert.equal((dispatch.match(/dispatchWorkflow\(/g) ?? []).length, 1);
   assert.match(readFileSync(join(root, "api/draft-jobs/[id]/route.ts"), "utf8"), /await apiViewer\(\)/);
   const draft = readFileSync(join(root, "(app)/companies/[id]/drafts/[draftId]/page.tsx"), "utf8");
   assert.match(draft, /const team = viewer\.role === "team";/);

@@ -24,6 +24,7 @@ class FetchResult:
     credits: int = 0
     error: str | None = None          # machine code, e.g. "timeout", "blocked", "http_404"
     error_detail: str | None = None   # human-readable reason
+    fetcher: str = ""                 # which fetcher produced it: "ours" or "betterfetch" (free-first, D101)
 
     @property
     def footer_present(self) -> bool:
