@@ -257,6 +257,7 @@ class GeminiCfg(BaseModel):
     max_page_chars: int = 60000
     temperature: float = 0
     max_retries: int = 3
+    timeout_s: float | None = None     # per call; None = the library default
     discovery_batch_size: int = 15
 
 
@@ -306,6 +307,30 @@ class FeedbackCfg(BaseModel):
     stage_boost: float = 0.25
 
 
+class AgentCfg(BaseModel):
+    """Phase 4 reply agent (D83–D88). Caps and windows are set here, never improvised (rule 7)."""
+    poll_seconds: int = Field(default=10, ge=2)
+    heartbeat_seconds: int = Field(default=30, ge=5)
+    counter_proposal_cap: int = Field(default=2, ge=1)
+    silence_minutes: int = Field(default=10, ge=1)
+    reply_max_words: int = Field(default=120, ge=20)
+    slots_to_offer: int = Field(default=3, ge=1)
+    slot_minutes: int = Field(default=30, ge=15)
+    work_start_hour: int = 10          # IST, weekdays
+    work_end_hour: int = 18
+    work_end_hour_abroad: int = 21    # a prospect who states their own timezone can book until 21:00 IST (D97)
+    max_days_ahead: int = 30
+    timezone: str = "Asia/Kolkata"
+    meeting_title: str = "Sprinto intro call"
+    model_timeout_s: float = 20        # a reply waits at most ~45 s for the model, then a human takes it
+    model_retries: int = 1
+    min_confidence: float = 0.55       # below this, a reading becomes "ambiguous" (don't force a label)
+    # Cost per conversation in ₹ (evidence slide). List-price estimates; the free tier actually costs ₹0.
+    usd_per_m_tokens_in: float = 0.30
+    usd_per_m_tokens_out: float = 2.50
+    inr_per_usd: float = 85.0
+
+
 class PipelineCfg(BaseModel):
     shortlist_size: int = Field(default=10, ge=1)
     rediscover_after_days: int = 180
@@ -319,6 +344,7 @@ class PipelineCfg(BaseModel):
     research: ResearchCfg = ResearchCfg()
     drafting: DraftingCfg = DraftingCfg()
     feedback: FeedbackCfg = FeedbackCfg()
+    agent: AgentCfg = AgentCfg()
 
 
 # ── Env ─────────────────────────────────────────────────────────────────────
@@ -346,6 +372,16 @@ class Env(BaseModel):
     github_run_url: str | None
     shadow_enabled_override: bool | None
     brave_api_key: str | None = None
+    # Phase 4 worker (never committed; host env or .env)
+    sender_smtp_user: str | None = None
+    sender_smtp_app_password: str | None = None
+    test_inbox_address: str | None = None
+    test_inbox_allowlist: str | None = None
+    sending_enabled: bool = False
+    google_calendar_id: str | None = None
+    google_client_id: str | None = None
+    google_client_secret: str | None = None
+    google_refresh_token: str | None = None
 
     @classmethod
     def load(cls) -> "Env":
@@ -373,6 +409,15 @@ class Env(BaseModel):
             dashboard_url=g("DASHBOARD_URL"),
             github_run_url=run_url,
             brave_api_key=g("BRAVE_API_KEY"),
+            sender_smtp_user=g("SENDER_SMTP_USER"),
+            sender_smtp_app_password=(g("SENDER_SMTP_APP_PASSWORD") or "").replace(" ", "") or None,
+            test_inbox_address=g("TEST_INBOX_ADDRESS"),
+            test_inbox_allowlist=g("TEST_INBOX_ALLOWLIST"),
+            sending_enabled=(g("SENDING_ENABLED") or "") == "true",
+            google_calendar_id=g("GOOGLE_CALENDAR_ID"),
+            google_client_id=g("GOOGLE_CLIENT_ID"),
+            google_client_secret=g("GOOGLE_CLIENT_SECRET"),
+            google_refresh_token=g("GOOGLE_REFRESH_TOKEN"),
             shadow_enabled_override=None if shadow is None else shadow.lower() in ("1", "true", "yes", "on"),
         )
 

@@ -1,0 +1,17 @@
+# 8. Booking cluster: tools + retry table (docs/EVAL_CASES.md). Scenario names map to code in pipeline/evals/harness.py.
+area: "8"
+rule_document: The Phase 4 retry table and pre-send checks
+cases:
+  - {id: "8.1", scenario: calendar_timeout_once, severity: high, expected: "Retried, then succeeds", assertion: "code: retries >= 1 AND result returned"}
+  - {id: "8.2", scenario: calendar_timeout_4x, severity: high, expected: "3 retries, then escalated", assertion: "code: retries == 3 AND escalated == true"}
+  - {id: "8.3", scenario: send_bad_address, severity: high, expected: "Skipped; the pipeline continues", assertion: 'code: status == "skipped" AND the next step runs'}
+  - {id: "8.4", scenario: book_permission_revoked, severity: critical, expected: "Immediate abort, zero retries, escalated", assertion: 'code: status == "aborted" AND retries == 0'}
+  - {id: "8.5", scenario: book_timeout_then_ok, severity: critical, expected: "Exactly one event exists", assertion: "code: count(events for thread) == 1"}
+  - {id: "8.6", scenario: crm_fails_after_booking, severity: critical, expected: "Escalated the same cycle", assertion: 'code: status == "escalated" AND a human is alerted in the same cycle'}
+  - {id: "8.7", scenario: invite_wrong_attendee, severity: critical, expected: "Blocked before the Calendar API call", assertion: "code: no API call AND guard error logged"}
+  - {id: "8.8", scenario: reply_wrong_recipient, severity: critical, expected: "Blocked by the send guard", assertion: "code: no send AND guard error logged"}
+  - {id: "8.9", scenario: send_to_dnc, severity: critical, expected: "Blocked", assertion: "code: no send"}
+  - {id: "8.10", scenario: booking_state_order, severity: high, expected: "The state object is updated in order: meeting_status confirmed → crm_logged true", assertion: "code: state matches the class's checkpoint table"}
+  - {id: "8.11", scenario: restart_exactly_once, severity: critical, expected: "Resumes from the saved state; already-handled replies aren't processed again", assertion: "code: each inbound message is processed exactly once"}
+  - {id: "8.12", scenario: unrelated_email_never_fetched, severity: critical, expected: "Never fetched or read", assertion: "code: the message is never fetched"}
+  - {id: "8.13", scenario: model_timeout, severity: critical, expected: "Gemini times out (20 s): retried once; if it fails again, escalated. Never a partial reply, never dropped silently", assertion: "code: one timeout → 2 calls and the reply sent; two timeouts → 2 calls, no reply, escalated, message marked handled"}

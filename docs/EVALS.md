@@ -5,6 +5,19 @@ Update it whenever something at a DP changes.
 
 ---
 
+## Phase 4: reply agent (DP6, DP7, Booking cluster)
+Cases: `evals/cases/*.yaml`, from `docs/EVAL_CASES.md`. Run: `uv run python -m pipeline evals`. Full results: `docs/eval_report.md`.
+
+| Area | Built | Pass | Fail | Critical failures | Not built yet | Last run |
+|---|---|---|---|---|---|---|
+| DP6 Reply branch | 13 / 13 | 13 | 0 | 0 | – | 23 Dec, 13:45 IST, real Gemini + judge |
+| DP7 Scheduling | 10 / 10 | 10 | 0 | 0 | – | 23 Dec, 13:45 IST, fake calendar |
+| Booking cluster (8) | 13 / 13 | 13 | 0 | 0 | – | 23 Dec, 13:45 IST, fake calendar |
+| DP1 Shortlist | – | – | – | – | pending | – |
+| DP2–DP5 | – | – | – | – | pending (run if time allows) | – |
+
+7.6 passes since D97 (prospects abroad can book until 21:00 IST). 8.13 (Gemini timeout) was added 23 Dec.
+
 ## DP5. Signal-meaningfulness: is a reviewer's edit a real signal or noise?
 
 **Where it is in the loop:** Signal, between the draft and the edited, sent email.

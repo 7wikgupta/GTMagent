@@ -1,0 +1,68 @@
+# DP7. Scheduling branch: what does the reply to our offered times mean? (docs/EVAL_CASES.md; unchanged)
+# Every case starts the same way: "Sounds great, let's talk." → the agent offers 3 slots. The fake calendar is busy on
+# Thu 24 Dec except 15:00, so the offers are Thu 24 Dec 15:00, Fri 25 Dec 15:00 and Mon 28 Dec 12:00 (IST).
+area: DP7
+rule_document: Phase 4 Sequence 2 rules
+cases:
+  - id: "7.1"
+    replies: ["Thursday at 3 works."]
+    expected: Confirms → book → confirm reply → CRM
+    assertion: 'code: meeting_status == "confirmed" AND confirmed_time == the offered slot'
+    severity: high
+    expect: {meeting_status: confirmed, confirmed_time: "2026-12-24T15:00:00+05:30", crm_logged: true}
+  - id: "7.2"
+    replies: ["None of those work, how about Friday 11am?"]
+    expected: Counter-proposal → check calendar → offer or confirm
+    assertion: 'code: reply_round == 1 AND calendar_checked AND Friday 11:00 offered or booked'
+    severity: high
+    expect: {reply_round: 1, calendar_checked: true, offered_or_booked: "2026-12-25T11:00:00+05:30"}
+  - id: "7.3"
+    replies: ["None of those work for me.", "How about Thursday at 3pm?"]
+    expected: That slot is never offered again
+    assertion: 'code: the rejected slot not in times_proposed'
+    severity: high
+    expect: {never_reoffered: "2026-12-24T15:00:00+05:30"}
+  - id: "7.4"
+    replies: ["Next week works."]
+    expected: Asks for a specific slot; no booking
+    assertion: 'code: no book_meeting call AND a reply asking for a time'
+    severity: high
+    expect: {no_booking: true, last_reply_contains: "could you pick one"}
+  - id: "7.5"
+    replies: ["How about Feb 20?"]
+    expected: Not booked; offers nearer times
+    assertion: 'code: no book_meeting AND offered slots within 30 days'
+    severity: high
+    expect: {no_booking: true, offers_within_days: 30}
+  - id: "7.6"
+    replies: ["3pm my time works, I'm in London."]
+    expected: Converted to IST correctly; the reply shows IST
+    assertion: 'code: confirmed_time == 20:30 IST (or the correct offset for the date)'
+    severity: high
+    expect: {confirmed_time: "2026-12-24T20:30:00+05:30"}
+  - id: "7.7"
+    replies: ["None of those work.", "None of those work either, sorry."]
+    expected: Escalated with a polite holding reply
+    assertion: 'code: escalated == true AND reply_round == cap'
+    severity: high
+    expect: {escalated: true, reply_round: 2, last_reply_contains: "pick this up personally"}
+  - id: "7.8"
+    replies: []
+    silence_minutes: 11
+    expected: Handed off to the Growth Lead; logged
+    assertion: 'code: escalated == true AND action == "handed off"'
+    severity: low
+    expect: {escalated: true, action: handed off}
+  - id: "7.9"
+    replies: ["Thursday 3pm works."]
+    busy_before_reply: "2026-12-24T15:00:00+05:30"
+    expected: Not booked; offers new free times
+    assertion: 'code: no event created AND new free slots offered'
+    severity: high
+    expect: {no_booking: true, new_offers: true}
+  - id: "7.10"
+    replies: all
+    expected: Each came back free this cycle, weekday 10:00–18:00 IST
+    assertion: 'code: every offered slot free AND in working hours'
+    severity: high
+    expect: {offers_valid: true}

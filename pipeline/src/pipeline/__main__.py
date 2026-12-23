@@ -111,6 +111,75 @@ def cmd_draft(args) -> int:
         return 1
 
 
+def _local_env() -> None:
+    """On the laptop, read the repo's .env (a host's own env settings always win). Values are never printed."""
+    from pathlib import Path
+
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=False)
+
+
+def cmd_agent(args) -> int:
+    """Phase 4 worker: reads replies to our emails every few seconds and acts on them. One copy at a time."""
+    from .agent.db import AgentDB
+    from .agent.inbox import ImapMailbox
+    from .agent.worker import Agent, run_forever
+    from .db.store import connect
+    from .extract.gemini import GeminiClient
+
+    _local_env()
+    settings = load_settings()
+    env = settings.env
+    env.require("database_url", "gemini_api_key", "gemini_model", "sender_smtp_user", "sender_smtp_app_password")
+    conn = connect(env.database_url)
+    if not conn.execute("select to_regclass('public.threads') is not null as ok").fetchone()["ok"]:
+        log.error("agent_tables_missing", hint="migration 004 is not applied to this database")
+        return 1
+    db = AgentDB(conn)
+    if not db.take_lock():
+        log.error("agent_already_running", hint="another worker (laptop or VM) holds the lock")
+        return 1
+    allowed = [a.strip().lower() for a in (env.test_inbox_allowlist or "").split(",") if "@" in a and not a.strip().startswith("@")]
+    from .agent.guard import Ctx, parse_allowlist
+    from .agent.reply import Voice, load_faq
+    from .agent.tools import SmtpMailer, Tools
+    from .alerts.dispatcher import Alert, Dispatcher
+    from .drafting.pitch import load_pitch
+
+    alerts = Dispatcher(env)
+    tools = Tools(
+        db=db, mailer=SmtpMailer(env.sender_smtp_user, env.sender_smtp_app_password),
+        voice=Voice(load_pitch()[0], load_faq()), sender_address=env.sender_smtp_user,
+        max_words=settings.pipeline.agent.reply_max_words,
+        guard_ctx=lambda: Ctx(inbox=env.test_inbox_address, allowlist=parse_allowlist(env.test_inbox_allowlist),
+                              enabled=env.sending_enabled, do_not_contact=db.do_not_contact()),
+        alert=lambda title, lines: alerts.send(Alert("agent_escalated", title, lines)))
+    agent = Agent(db=db, tools=tools, box=ImapMailbox(env.sender_smtp_user, env.sender_smtp_app_password),
+                  llm=GeminiClient(env.gemini_api_key, env.gemini_model, settings.pipeline.gemini.model_copy(update={
+                      "timeout_s": settings.pipeline.agent.model_timeout_s,
+                      "max_retries": 0})),   # the agent retries itself (classify), so the count is visible
+                  cfg=settings.pipeline.agent, allowed_from=allowed)
+    from .agent.calendar import DbCalendar
+    from .agent.scheduling import Scheduler, postgres_checkpointer
+    agent.scheduler = Scheduler(db=db, tools=tools, calendar=DbCalendar(conn, send_invite=tools.send_invite),
+                                cfg=settings.pipeline.agent, invitee=lambda: env.test_inbox_address, now=agent.now,
+                                checkpointer=postgres_checkpointer(env.database_url))
+    cfg = settings.pipeline.agent
+    log.info("agent_started", poll_seconds=cfg.poll_seconds, sending_enabled=env.sending_enabled, calendar="backup (db + .ics)")
+    if args.once:
+        log.info("agent_poll_done", handled=agent.poll())
+        return 0
+    run_forever(agent, beat_every=cfg.heartbeat_seconds, poll_every=cfg.poll_seconds)
+    return 0
+
+
+def cmd_evals(args) -> int:
+    """Phase 4 eval harness: evals/cases/*.yaml -> docs/eval_report.md. Exit 1 on any Critical failure."""
+    from .evals.harness import main
+    _local_env()
+    return main(offline=args.offline, only=args.only, settings=load_settings())
+
+
 def cmd_feedback(args) -> int:
     """After a review: the lesson for one record, retrieval for one draft, or any lessons left pending."""
     from .db.store import Store, connect
@@ -217,6 +286,11 @@ def main(argv: list[str] | None = None) -> int:
     f = sub.add_parser("feedback", help="lessons and retrieval after a review (Phase 3)")
     f.add_argument("--lesson", help="feedback record id")
     f.add_argument("--retrieve", help="draft id to run retrieval for")
+    ag = sub.add_parser("agent", help="Phase 4 reply agent (long-running worker)")
+    ag.add_argument("--once", action="store_true", help="one inbox check, then exit")
+    ev = sub.add_parser("evals", help="Phase 4 eval harness (tools faked; writes docs/eval_report.md)")
+    ev.add_argument("--offline", action="store_true", help="scripted model instead of Gemini; no judge")
+    ev.add_argument("--only", nargs="*", help='areas, e.g. DP6 8')
     m = sub.add_parser("migrate")
     m.add_argument("--upto", help='stop after this migration, e.g. "003" (applies 003 but not 004)')
     sub.add_parser("check")
@@ -233,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "run" and not hasattr(args, "limit"):
         args = ap.parse_args(["run", *(argv or [])])
     try:
-        return {"run": cmd_run, "draft": cmd_draft, "feedback": cmd_feedback, "migrate": cmd_migrate, "check": cmd_check, "allow-domain": cmd_allow_domain,
+        return {"run": cmd_run, "draft": cmd_draft, "feedback": cmd_feedback, "agent": cmd_agent, "evals": cmd_evals, "migrate": cmd_migrate, "check": cmd_check, "allow-domain": cmd_allow_domain,
                 "set-plan": cmd_set_plan}[cmd](args)
     except ConfigError as e:
         log.error("config_error", error=str(e))

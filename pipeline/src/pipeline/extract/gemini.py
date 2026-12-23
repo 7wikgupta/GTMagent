@@ -36,7 +36,8 @@ class GeminiClient:
         from google import genai  # imported lazily so tests never need it
 
         self._genai = genai
-        self.client = genai.Client(api_key=api_key)
+        opts = genai.types.HttpOptions(timeout=int(cfg.timeout_s * 1000)) if cfg.timeout_s else None
+        self.client = genai.Client(api_key=api_key, http_options=opts) if opts else genai.Client(api_key=api_key)
         self.model = model
         self.cfg = cfg
         self.calls = 0

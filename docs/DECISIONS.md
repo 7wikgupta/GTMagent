@@ -531,3 +531,118 @@ Renumbered from D50 so nothing collides. Two entries weren't copied because this
 
 ### Still open for Phase 3
 - ~~Confirm or overturn D54–D58 and D60~~ Confirmed by Satwik, 23 Dec.
+
+---
+
+## Phase 4: reply agent and booking (Demo Day, 23 Dec)
+Spec: `docs/phase4-prompt.md`. Eval spec: `docs/EVAL_CASES.md` (84 cases, DP1–DP7 + Booking).
+
+### D78. Gate: fully autonomous replies
+- **Chosen:** no human approves the agent's messages, as in the class flow.
+- **Mitigation:** evals, plus checks in code before every send and booking.
+- **Decided by:** Satwik · 23 Dec
+
+### D79. Calendar: a real Google Calendar set aside for the demo
+- **Chosen:** the Google Calendar API, on a calendar created only for the demo, in the sender's Google account.
+- **Invites:** the only attendee is ever the test inbox.
+- **Decided by:** Satwik · 23 Dec
+
+### D80. CRM: our own database
+- **Chosen:** `update_crm` writes to Postgres. The outcome shows on `/live` and on the company page.
+- **Decided by:** Satwik · 23 Dec
+
+### D81. Where it runs: a worker on a free, always-on host
+- **Chosen:** a long-running worker, not GitHub Actions and not Vercel.
+- **Backup:** the same worker on the laptop with one command (`uv run python -m pipeline agent`).
+- **Which host:** open, see the Phase 4 plan.
+- **Decided by:** Satwik · 23 Dec
+
+### D82. Framework: Sequence 1 by hand, Sequence 2 on LangGraph
+- **Chosen:**
+  - Reading the inbox and Sequence 1 (send, wait, read the reply) are plain code.
+  - Scheduling (loops, branches, retries with memory) runs on LangGraph, with its checkpoints saved in our Postgres, so each new reply resumes the conversation.
+- **Decided by:** Satwik · 23 Dec
+
+### D83. Host: laptop is primary, Google Cloud e2-micro is the backup
+- **Chosen:** the worker runs on Satwik's laptop (`uv run python -m pipeline agent`). A Google Cloud e2-micro VM is the backup.
+- **Rejected:** Oracle Always Free (capacity errors, reclaims "idle" machines), Fly.io (usage-billed), Railway, Render and Koyeb free tiers (sleep, or no free worker).
+- **Tradeoffs:** the laptop must stay awake and online at 4 PM. Only one copy may run at a time; a database lock enforces it.
+- **Decided by:** Satwik · 23 Dec
+
+### D84. Counter-proposal cap 2; silence window 10 minutes (configurable)
+- **Chosen:** escalate with a polite holding reply after the 2nd counter-proposal. Hand off to the Growth Lead after 10 minutes of silence. Both are set in `config/pipeline.yaml`.
+- **Decided by:** Satwik · 23 Dec
+
+### D85. Gemini model: the current Flash for classification and replies
+- **Chosen:** `GEMINI_MODEL` (gemini-3.8-flash) with structured output, for both classifying and writing.
+- **Rejected:** Flash-Lite for classifying (faster, but riskier on subtle replies).
+- **Decided by:** Satwik · 23 Dec
+
+### D86. "Ambiguous" replies: stay silent and escalate
+- **Chosen:** no reply; escalate to a human with the reason.
+- **Rejected:** a short clarifying question, then escalate.
+- **Decided by:** Satwik · 23 Dec
+
+### D87. The worker's send guard is a Python copy, tested against shared cases
+- **Chosen:** a small Python guard: exact recipients, the allowlist, the kill switch and invite attendees. One JSON file of test cases is run by both the Python and TypeScript tests, so the two copies can't drift.
+- **Why:** the worker must run on its own (laptop or VM), without calling Vercel for each send.
+- **Rejected:** calling a Vercel route for every send (one copy of the guard, but slower, and it ties the backup to Vercel).
+- **Bends D72:** D72 covered the edit checks. The guard now has two copies, kept equal by the shared cases.
+- **Decided by:** Satwik · 23 Dec
+
+### D88. Other Phase 4 working rules
+- **CP1 test thread:** a fake IMAP inbox, holding the test thread and one unrelated personal email that must never be fetched. The real inbox is touched only by the header search; its first real reply is CP5.
+- **Kill switch:** the worker obeys `SENDING_ENABLED`. With it off, the agent reads and classifies but sends nothing.
+- **Escalation alerts:** the existing team alert (email to `ALERT_EMAILS`, or Slack once set), never the prospect.
+- **Decided by:** Satwik · 23 Dec
+
+### D89. Replies are templates plus FAQ answers copied word for word
+- **Chosen:** Gemini reads the reply and picks which `config/reply_faq.yaml` entries answer it (at most 2), in the same call that classifies it. Code builds the reply from fixed sentences and those answers. A question no entry answers gets the "Good question. I'll have our specialist cover that on the call." line.
+- **Why:** a free-written reply could invent a claim, a price or a timeline (6.8, 6.10 are Critical). With templates, the pre-send check can confirm every sentence came from the pitch or FAQ. One model call per reply also keeps us inside the 30-second target.
+- **Rejected:** Gemini writing the reply, then a claim check (more natural, but a second call and a real chance of a Critical failure on the day).
+- **Tradeoffs:** replies are plainer and repeat across prospects. The FAQ is a draft until Satwik reviews it.
+- **Decided by:** Claude (within D85/D86) · 23 Dec
+
+### D90. "Are you a bot?", unsubscribe wording and prompt injection are caught by rules before the model
+- **Chosen:** a short reply asking who or what is writing is always a question, answered from the `ai_disclosure` FAQ entry. Clear opt-out wording overrides a model label. Rule-change attempts are labelled adversarial by a regex, then escalated with no reply. Auto-replies come from headers and subject.
+- **Why:** Gemini labelled "Are you a bot?" ambiguous in the CP1 run, which would have meant silence on a Critical case (6.12).
+- **Decided by:** Claude · 23 Dec
+
+### D91. The eval harness reads replies with real Gemini; CI runs it with a scripted model
+- **Chosen:** `uv run python -m pipeline evals` fakes every tool (inbox, mailer, calendar) but uses the real model for the reading and the judge, since the reading is what's being evaluated. `--offline` and the CI test use a scripted model and skip the judge.
+- **Bends the spec:** it says "no real … Gemini" for the agent; read literally, DP6 would only test our script.
+- **Decided by:** Claude; confirmed by Satwik · 23 Dec
+
+### D92. The closing acknowledgement counts as the opt-out line (6.13)
+- **Chosen:** the one short reply to "not interested" says "I won't email you again" instead of adding the pitch's opt-out line, which would read oddly after a "no".
+- **Decided by:** Claude; confirmed by Satwik · 23 Dec
+
+### D93. The agent and evals commands read `.env` themselves
+- **Chosen:** python-dotenv, never overriding the host's env. It reports line numbers on a bad line, never values.
+- **Why:** loading `.env` through the shell or `uv --env-file` broke on the unquoted app password, and uv's warning printed part of it.
+- **Decided by:** Claude · 23 Dec
+
+### D94. Sequence 2 on LangGraph 1.3.6, with checkpoints in our Postgres
+- **Chosen:** one graph run per prospect reply: load → resolve the time → check_calendar → offer, or book → confirm → update_crm, with holding and escalate branches. State is on the `threads` row and in LangGraph's `PostgresSaver` (thread_id = threads.id).
+- **Safety:** each booking uses a fixed event id per thread, so a retry can't create a second event (8.5). The invite guard runs before any Calendar call (8.7). The checkpointer's own tables get row-level security when they're created.
+- **Pinned:** langgraph==1.3.6, langgraph-checkpoint-postgres==3.3.0.
+- **Decided by:** spec (D82); details by Claude · 23 Dec
+
+### D95. Model timeouts: the agent retries once, then escalates (8.13)
+- **Chosen:** 20 s per Gemini call. The agent makes one more attempt itself (the client doesn't retry), so the count shows in the action log. After that a person takes the reply. No partial reply is sent, and the message is still marked handled.
+- **Decided by:** Satwik · 23 Dec
+
+### D96. Replies stay fully templated; the call is with the sender
+- **Chosen:** no Gemini-written opening line (time). The FAQ's demo call is "a 30-minute call with" the sender. "Specialist" is removed everywhere, including the not-covered line, which now reads "I'll cover that on the call."
+- **Decided by:** Satwik (FAQ); Claude (templated, given the time) · 23 Dec
+
+### D97. Prospects abroad can book until 21:00 IST (7.6)
+- **Chosen:** when a prospect states their own timezone, a time they propose is bookable from 10:00 to 21:00 IST. The times we offer stay within 10:00–18:00 IST. "3pm my time, London" books 20:30 IST.
+- **Rejected:** keeping 10:00–18:00 for everyone and changing 7.6's expected result.
+- **Decided by:** Satwik · 23 Dec
+
+### D98. Backup demo calendar: our database plus an .ics invite email
+- **Chosen:** until the Google Calendar sign-in is done, busy times come from the `meetings` table, and the invite is a calendar email (.ics, METHOD:REQUEST) sent through the same send guard, so it can only reach the test inbox. It uses the same fixed event id per thread, so only one invite is ever sent.
+- **Why:** the Google Cloud setup got stuck, and the live run shouldn't depend on it.
+- **Swap back:** with `GOOGLE_*` and `GOOGLE_CALENDAR_ID` set, the Google client replaces it (still to build).
+- **Decided by:** Claude · 23 Dec

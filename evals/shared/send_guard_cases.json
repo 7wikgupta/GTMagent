@@ -1,0 +1,457 @@
+{
+ "_note": "Shared by pipeline/tests/test_agent_guard.py and dashboard/tests/guards.test.ts (D87). Fake addresses only.",
+ "send": [
+  {
+   "name": "a send to the test inbox passes",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": true,
+   "error": null
+  },
+  {
+   "name": "domain allowlist entry passes",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "@sim.test",
+    "enabled": true
+   },
+   "ok": true,
+   "error": null
+  },
+  {
+   "name": "sending turned off",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": false
+   },
+   "ok": false,
+   "error": "Sending is turned off"
+  },
+  {
+   "name": "no test inbox set",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "No test inbox is set"
+  },
+  {
+   "name": "test inbox not on the allowlist",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "other@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "no longer on the allowlist"
+  },
+  {
+   "name": "a real prospect as recipient",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "ada@prospect.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "must go to the test inbox"
+  },
+  {
+   "name": "two recipients",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "A",
+      "address": "inbox@sim.test"
+     },
+     {
+      "name": "B",
+      "address": "b@prospect.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "must go to the test inbox"
+  },
+  {
+   "name": "cc added",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    },
+    "cc": [
+     "b@prospect.test"
+    ]
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "CC and BCC"
+  },
+  {
+   "name": "bcc added",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    },
+    "bcc": "b@prospect.test"
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "CC and BCC"
+  },
+  {
+   "name": "envelope to someone else",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "ada@prospect.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "delivery address"
+  },
+  {
+   "name": "envelope with two addresses",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test",
+      "b@x.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "delivery address"
+  },
+  {
+   "name": "custom header",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "inbox@sim.test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "sender@ours.test",
+     "to": [
+      "inbox@sim.test"
+     ]
+    },
+    "headers": {
+     "X-Track": "1"
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": false,
+   "error": "No custom headers"
+  },
+  {
+   "name": "recipient differs only by case passes",
+   "message": {
+    "from": {
+     "name": "Sam",
+     "address": "sender@ours.test"
+    },
+    "to": [
+     {
+      "name": "Ada",
+      "address": "INBOX@Sim.Test"
+     }
+    ],
+    "replyTo": "sender@ours.test",
+    "subject": "Re: Hi",
+    "text": "Hello",
+    "messageId": "<x@ours.test>",
+    "envelope": {
+     "from": "s@ours.test",
+     "to": [
+      "Inbox@sim.test"
+     ]
+    }
+   },
+   "ctx": {
+    "inbox": "inbox@sim.test",
+    "allowlist": "inbox@sim.test",
+    "enabled": true
+   },
+   "ok": true,
+   "error": null
+  }
+ ],
+ "allowlist": [
+  {
+   "raw": "@gmail.com",
+   "error": "public email domain"
+  },
+  {
+   "raw": "not an address",
+   "error": "neither an address"
+  },
+  {
+   "raw": "a@b.test, @c.test",
+   "addresses": [
+    "a@b.test"
+   ],
+   "domains": [
+    "c.test"
+   ]
+  },
+  {
+   "raw": "",
+   "addresses": [],
+   "domains": []
+  }
+ ]
+}

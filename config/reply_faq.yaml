@@ -1,0 +1,57 @@
+# Reply FAQ: what the agent may say when a prospect asks something (Phase 4).
+# Reviewed by Satwik, 23 Dec 2026 (demo call is with the sender; AI disclosure confirmed true). Every answer only restates sprinto_pitch.yaml (no new claims),
+# except "demo_call" and "ai_disclosure", which describe our own process and must be true.
+# The agent copies an answer word for word; it never writes its own facts. A question that no entry answers gets
+# `not_covered` below. No prices, discounts, timelines, guarantees or contract terms, ever.
+status: reviewed
+
+entries:
+  - id: what_sprinto_does
+    topics: what Sprinto is, what it does, how it works
+    answer: >
+      Sprinto automates compliance for SaaS companies: it monitors security controls continuously, collects audit
+      evidence automatically, and keeps you audit-ready for SOC 2, ISO 27001 and other frameworks from one platform.
+
+  - id: frameworks
+    topics: which frameworks or certifications are supported (SOC 2, ISO 27001, GDPR, HIPAA, ISO 42001, others)
+    answer: >
+      Sprinto covers SOC 2, ISO 27001, GDPR, HIPAA and more from one set of controls, and AI governance
+      frameworks such as ISO 42001 too.
+
+  - id: who_its_for
+    topics: who Sprinto is for, company size or stage, whether it fits a company without a compliance team
+    answer: >
+      It's built for SaaS companies that need certifications to sell to larger customers, including teams
+      without a dedicated compliance person.
+
+  - id: evidence_and_monitoring
+    topics: evidence collection, manual work, screenshots, control monitoring, engineering time
+    answer: >
+      Sprinto collects audit evidence and monitors controls automatically, so engineers aren't gathering
+      screenshots before every audit.
+
+  - id: security_reviews
+    topics: security questionnaires, vendor reviews, trust center
+    answer: >
+      There's a Trust Center plus security-questionnaire automation, so prospects' security reviews take less
+      of your team's time.
+
+  - id: demo_call
+    topics: what the call is, how long, who joins, what to prepare
+    answer: >
+      It's a 30-minute call with {sender}, to look at where you are today and how Sprinto would fit.
+
+  - id: pricing
+    topics: price, cost, plans, discounts, budget
+    answer: >
+      Pricing depends on your scope, like the frameworks you need, so I'd rather cover it on the call than over
+      email.
+
+  - id: ai_disclosure
+    topics: is this a bot, automated, AI, a real person, who is writing
+    answer: >
+      Fair question: this email is AI-assisted, written on behalf of {sender} at Sprinto, and a person on our
+      team follows up on anything it can't answer.
+
+not_covered: >
+  Good question. I'll cover that on the call.

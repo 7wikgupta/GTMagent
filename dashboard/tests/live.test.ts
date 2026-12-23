@@ -67,12 +67,27 @@ test("/api/live never selects secrets, credits, traces, prompts or our sender", 
 test("the live contract (types) matches migration 004", () => {
   const sqlText = readFileSync(fileURLToPath(new URL("../../pipeline/src/pipeline/db/migrations/004_live.sql", import.meta.url)), "utf8");
   const types = read("lib/live/types.ts");
-  for (const table of ["threads", "messages", "agent_readings", "agent_actions", "meetings"]) assert.match(sqlText, new RegExp(`create table ${table} \\(`));
+  for (const table of ["threads", "messages", "agent_readings", "agent_actions", "meetings", "do_not_contact", "agent_heartbeat"]) assert.match(sqlText, new RegExp(`create table ${table} \\(`));
   for (const col of ["first_message_id", "reply_status", "calendar_checked", "times_proposed", "reply_round", "meeting_status", "crm_logged",
-    "direction", "in_reply_to", "quote", "confidence", "invite_sent", "calendar_event_id"]) {
+    "direction", "in_reply_to", "quote", "confidence", "invite_sent", "calendar_event_id", "times_rejected", "confirmed_time",
+    "prospect_timezone", "follow_up_due_at", "escalated", "escalation_reason", "last_inbound_message_id", "thread_message_ids",
+    "processing_started_at", "processed_at", "cost_inr", "beat_at", "last_check_at"]) {
     assert.ok(sqlText.includes(col) && types.includes(col), col);
   }
-  for (const label of ["interested", "not_interested", "ambiguous", "confirms", "counter_proposes", "unsubscribe"]) {
-    assert.ok(sqlText.includes(`'${label}'`) && types.includes(`"${label}"`), label);
-  }
+  // Every allowed value in the SQL check constraints appears in the types, and the reverse.
+  const sqlValues = (col: string) => {
+    const m = sqlText.match(new RegExp(`check \\(${col} in \\(([^)]*)\\)`, "s"));
+    assert.ok(m, col);
+    return [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort();
+  };
+  const tsValues = (name: string) => {
+    const m = types.match(new RegExp(`export const ${name} = \\[([^\\]]*)\\]`, "s"));
+    assert.ok(m, name);
+    return [...m[1].matchAll(/"([a-z_]+)"/g)].map((x) => x[1]).sort();
+  };
+  assert.deepEqual(tsValues("REPLY_LABELS"), sqlValues("label"));
+  assert.deepEqual(tsValues("REPLY_STATUSES"), sqlValues("reply_status"));
+  assert.deepEqual(tsValues("MEETING_STATUSES"), sqlValues("meeting_status"));
+  assert.deepEqual(tsValues("THREAD_STATUSES"), sqlValues("status"));
+  assert.deepEqual(tsValues("ACTION_KINDS"), sqlValues("kind"));
 });

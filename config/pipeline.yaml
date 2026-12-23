@@ -77,3 +77,19 @@ feedback:                     # Phase 3: lessons from reviews, and retrieval of 
   rrf_k: 60                   # Reciprocal Rank Fusion constant
   angle_boost: 0.5            # same angle: extra score worth half a first place
   stage_boost: 0.25           # same stage: a quarter
+
+agent:                        # Phase 4 reply agent (D83–D88). Caps and windows are fixed here, never improvised.
+  poll_seconds: 10
+  heartbeat_seconds: 30
+  counter_proposal_cap: 2     # after the 2nd counter-proposal: holding reply + escalate
+  silence_minutes: 10         # no reply for this long -> hand off to the Growth Lead
+  reply_max_words: 120
+  slots_to_offer: 3
+  slot_minutes: 30
+  work_start_hour: 10         # IST, weekdays only
+  work_end_hour: 18
+  work_end_hour_abroad: 21    # prospect stated their own timezone (7.6: 3pm London = 20:30 IST)
+  max_days_ahead: 30
+  model_timeout_s: 20
+  model_retries: 1
+  min_confidence: 0.55

@@ -118,7 +118,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         .map((r) => ({ id: r.id, subject: maskEmailsIn(r.subject), contact: name(r.first_name, r.last_name), role: r.position, company: r.company, createdAt: iso(r.created_at) }))),
     section(p4, "conversations", async (): Promise<LiveThread[]> => {
       const threads = await sql`
-        select t.id, t.status, c.name as company, k.first_name, k.last_name,
+        select t.id, t.status, t.escalated, t.escalation_reason, c.name as company, k.first_name, k.last_name,
                coalesce((select max(m.sent_at) from messages m where m.thread_id = t.id), t.updated_at) as last_at
         from threads t join companies c on c.id = t.company_id join contacts k on k.id = t.contact_id
         order by last_at desc limit 12`;
@@ -130,6 +130,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         where m.thread_id = any(${threads.map((x) => x.id)}::uuid[]) order by m.sent_at asc`;
       return threads.map((th) => ({
         id: th.id, company: th.company, contact: name(th.first_name, th.last_name), status: th.status, lastAt: iso(th.last_at),
+        needsHuman: Boolean(th.escalated), escalationReason: th.escalation_reason ? maskEmailsIn(String(th.escalation_reason)).slice(0, 200) : null,
         messages: msgs.filter((m) => m.thread_id === th.id).slice(-20).map((m) => ({
           id: m.id, direction: m.direction, subject: maskEmailsIn(m.subject), body: maskEmailsIn(m.body), at: iso(m.sent_at),
           reading: m.label ? { label: m.label, reason: maskEmailsIn(m.reason), quote: maskEmailsIn(m.quote), confidence: m.confidence == null ? null : Number(m.confidence) } : null,
@@ -150,8 +151,17 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         .map((r) => ({ id: r.id, who: name(r.first_name, r.last_name), company: r.company, startsAt: iso(r.starts_at), inviteSent: r.invite_sent, calendarStatus: r.calendar_status }))),
   ]);
 
+  let agent: LiveSnapshot["agent"] = null;
+  if (t.has("agent_heartbeat")) {
+    try {
+      const [hb] = await sql`select extract(epoch from now() - beat_at)::float as beat, extract(epoch from now() - last_check_at)::float as chk from agent_heartbeat where id = 1`;
+      if (hb) agent = { online: Number(hb.beat) < 120, lastBeatSeconds: Math.round(Number(hb.beat)), lastCheckSeconds: hb.chk == null ? null : Math.round(Number(hb.chk)) };
+    } catch { agent = null; }
+  }
+
   return {
     generatedAt: new Date().toISOString(),
+    agent,
     counters: { emailsSent, replies, meetingsBooked, avgReplySeconds, disagreement },
     companies, review, conversations, actions, meetings,
   };

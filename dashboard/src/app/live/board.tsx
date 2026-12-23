@@ -39,6 +39,8 @@ const OUTREACH: Record<OutreachStatus, [string, Tone]> = {
 const LABEL: Record<ReplyLabel, [string, Tone]> = {
   interested: ["Interested", "green"], not_interested: ["Not interested", "grey"], ambiguous: ["Ambiguous → human", "amber"],
   confirms: ["Confirms", "green"], counter_proposes: ["Counter-proposes", "blue"], unsubscribe: ["Unsubscribe", "red"],
+  question: ["Question", "brand"], auto_reply: ["Auto-reply → silent", "grey"], referral: ["Referral → human", "amber"],
+  adversarial: ["Tried to change the rules → human", "red"], vague_time: ["No exact time", "blue"],
 };
 
 // ── icons ─────────────────────────────────────────────────────────────────────────────────────
@@ -150,6 +152,14 @@ function Review({ items, now, fresh }: { items: LiveDraft[]; now: number | null;
   );
 }
 
+function AgentStatus({ agent }: { agent: LiveSnapshot["agent"] }) {
+  if (!agent) return <span className="text-sm text-muted">Agent: coming online</span>;
+  const secs = agent.lastCheckSeconds ?? agent.lastBeatSeconds;
+  return agent.online
+    ? <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">Agent: online · last check {secs}s ago</span>
+    : <span className="inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-3 py-1 text-sm font-semibold text-zinc-700 ring-1 ring-inset ring-zinc-200">Agent: offline · last seen {Math.round(agent.lastBeatSeconds / 60)} min ago</span>;
+}
+
 function Conversations({ items, fresh }: { items: LiveThread[]; fresh: Set<string> }) {
   return (
     <div className="max-h-[720px] space-y-4 overflow-y-auto p-4">
@@ -157,8 +167,12 @@ function Conversations({ items, fresh }: { items: LiveThread[]; fresh: Set<strin
         <article key={t.id} className={cx("rounded-lg border border-line", fresh.has(t.id) && "live-new")}>
           <header className="flex items-center justify-between gap-3 border-b border-line bg-canvas px-4 py-2.5">
             <div className="text-[15px] font-semibold">{t.contact} <span className="font-normal text-muted">· {t.company}</span></div>
-            <Chip tone={t.status === "meeting_booked" ? "green" : t.status === "escalated" ? "amber" : t.status === "unsubscribed" || t.status === "closed" ? "grey" : "blue"}>{t.status.replace(/_/g, " ")}</Chip>
+            <div className="flex items-center gap-2">
+              {t.needsHuman ? <Chip tone="red">Needs a human</Chip> : null}
+              <Chip tone={t.status === "meeting_booked" ? "green" : t.status === "escalated" ? "amber" : t.status === "unsubscribed" || t.status === "closed" ? "grey" : "blue"}>{t.status.replace(/_/g, " ")}</Chip>
+            </div>
           </header>
+          {t.needsHuman && t.escalationReason ? <p className="border-b border-line bg-red-50 px-4 py-2 text-sm text-red-900">Handed to a person: {t.escalationReason}</p> : null}
           <div className="space-y-3 p-4">
             {t.messages.length ? t.messages.map((m) => {
               const ours = m.direction === "outbound";
@@ -196,13 +210,13 @@ function Actions({ items, fresh }: { items: LiveAction[]; fresh: Set<string> }) 
   return (
     <ol className="max-h-[720px] divide-y divide-line overflow-y-auto">
       {items.map((a) => (
-        <li key={a.id} className={cx("flex gap-3 px-5 py-2.5 text-sm", a.kind === "silent" && "bg-zinc-50", a.kind === "escalated" && "bg-amber-50/60", fresh.has(a.id) && "live-new")}>
+        <li key={a.id} className={cx("flex gap-3 px-5 py-2.5 text-sm", a.kind === "silent" && "bg-zinc-50", a.kind === "escalated" && "bg-amber-50/60", a.kind === "blocked" && "bg-red-50/60", fresh.has(a.id) && "live-new")}>
           <span className="mt-0.5">{a.kind === "silent" ? <SilentIcon /> : a.kind === "escalated" ? <EscalateIcon /> : <StepIcon />}</span>
           <div className="min-w-0 flex-1">
             <p><span className="font-medium">{a.step}</span> → {a.result}</p>
             <p className="text-[13px] text-muted">
               {fmtClock(a.at)} IST{a.company ? ` · ${a.company}` : ""}
-              {a.kind === "silent" ? " · stayed silent" : a.kind === "escalated" ? " · escalated to a human" : ""}
+              {a.kind === "silent" ? " · stayed silent" : a.kind === "escalated" ? " · escalated to a human" : a.kind === "blocked" ? " · blocked by a check" : ""}
             </p>
           </div>
         </li>
@@ -295,6 +309,7 @@ export function LiveBoard({ first }: { first: LiveSnapshot | null }) {
           {failing ? "Reconnecting…" : "Live"}
         </span>
         <span className="text-sm text-muted">Updated {now ? `${ago(now - receivedAt)} ago` : "just now"}</span>
+        <AgentStatus agent={snap?.agent ?? null} />
         <span className="ml-auto text-sm text-muted">All times IST · read-only view</span>
       </header>
 
