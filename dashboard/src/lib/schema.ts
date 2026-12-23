@@ -6,9 +6,9 @@ import { sql } from "./db";
 let cache: { at: number; tables: Set<string> } | null = null;
 const TTL_MS = 30_000;
 
-export async function existingTables(): Promise<Set<string>> {
+export async function existingTables(client: typeof sql = sql): Promise<Set<string>> {
   if (cache && Date.now() - cache.at < TTL_MS) return cache.tables;
-  const rows = await sql<{ t: string }[]>`select table_name as t from information_schema.tables where table_schema = 'public'`;
+  const rows = await client<{ t: string }[]>`select table_name as t from information_schema.tables where table_schema = 'public'`;
   cache = { at: Date.now(), tables: new Set(rows.map((r) => r.t)) };
   return cache.tables;
 }

@@ -14,3 +14,19 @@ function make() {
 }
 
 export const sql = globalThis.__sql ?? (globalThis.__sql = make());
+
+// The public /live page gets its own single connection (one query at a time, never pipelined), so a stalled
+// query there can't hold up the rest of the dashboard. resetLiveSql() drops it after a timeout.
+declare global {
+  var __liveSql: ReturnType<typeof postgres> | undefined;
+}
+export function liveSql() {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error("DATABASE_URL is not set");
+  return (globalThis.__liveSql ??= postgres(url, { prepare: false, max: 1, idle_timeout: 20, connect_timeout: 10 }));
+}
+export function resetLiveSql() {
+  const old = globalThis.__liveSql;
+  globalThis.__liveSql = undefined;
+  old?.end({ timeout: 0 }).catch(() => {});
+}

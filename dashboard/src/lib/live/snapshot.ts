@@ -1,5 +1,5 @@
 import "server-only";
-import { sql } from "../db";
+import { liveSql, resetLiveSql } from "../db";
 import { existingTables } from "../schema";
 import { maskEmail, maskEmailsIn, safeUrl } from "./mask.ts";
 import type { LiveAction, LiveCompany, LiveDraft, LiveMeeting, LiveSnapshot, LiveThread, OutreachStatus, Section } from "./types.ts";
@@ -33,7 +33,8 @@ async function num(ok: boolean, label: string, f: () => Promise<number | null>):
 }
 
 export async function buildSnapshot(): Promise<LiveSnapshot> {
-  const t = await existingTables();
+  const sql = liveSql();
+  const t = await existingTables(sql);
   const p3 = t.has("feedback_records") && t.has("email_sends");
   const p4 = LIVE4.every((x) => t.has(x));
 
@@ -64,8 +65,10 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
     return m;
   };
 
-  const [emailsSent, replies, meetingsBooked, avgReplySeconds, disagreement, companies, review, conversations, actions, meetings] = await Promise.all([
-    num(p3 || p4, "emails_sent", async () => {
+  // One query at a time: through Supabase's transaction pooler, postgres.js pipelining several queries on a
+  // connection stalled /live (seen 23 Dec, once the 004 tables added more queries). The tables are small.
+  const steps: (() => Promise<unknown>)[] = [
+    () => num(p3 || p4, "emails_sent", async () => {
       const [r] = p3 && p4
         ? await sql`select (select count(*) from messages where direction = 'outbound')
                          + (select count(*) from email_sends s where s.state = 'sent'
@@ -74,9 +77,9 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
           : await sql`select count(*) as n from messages where direction = 'outbound'`;
       return Number(r.n);
     }),
-    num(p4, "replies", async () => Number((await sql`select count(*) as n from messages where direction = 'inbound'`)[0].n)),
-    num(p4, "meetings", async () => Number((await sql`select count(*) as n from meetings where calendar_status <> 'cancelled'`)[0].n)),
-    num(p4, "reply_time", async () => {
+    () => num(p4, "replies", async () => Number((await sql`select count(*) as n from messages where direction = 'inbound'`)[0].n)),
+    () => num(p4, "meetings", async () => Number((await sql`select count(*) as n from meetings where calendar_status <> 'cancelled'`)[0].n)),
+    () => num(p4, "reply_time", async () => {
       // For each prospect message, seconds until our next email in the same thread.
       const [r] = await sql`
         select avg(extract(epoch from (select min(o.sent_at) from messages o
@@ -84,7 +87,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         from messages i where i.direction = 'inbound'`;
       return r.s == null ? null : Math.round(Number(r.s));
     }),
-    (async () => {
+    () => (async () => {
       if (!p3) return null;
       try {
         const [r] = await sql`select round(avg(disagreement_score), 1) as score, count(*)::int as n from feedback_records`;
@@ -94,7 +97,7 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         return null;
       }
     })(),
-    section(t.has("companies") && t.has("contacts"), "companies", async (): Promise<LiveCompany[]> => {
+    () => section(t.has("companies") && t.has("contacts"), "companies", async (): Promise<LiveCompany[]> => {
       const rows = await sql`
         select c.id, c.name, c.funding_stage, c.status, c.status_reason,
                k.id as contact_id, k.first_name, k.last_name, k.position, k.email,
@@ -113,13 +116,13 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         outreach: r.contact_id ? st.get(r.contact_id) ?? "not_drafted" : "not_drafted",
       }));
     }),
-    section(t.has("drafts"), "review", async (): Promise<LiveDraft[]> =>
+    () => section(t.has("drafts"), "review", async (): Promise<LiveDraft[]> =>
       (await sql`
         select d.id, d.subject, d.created_at, k.first_name, k.last_name, k.position, c.name as company
         from drafts d join contacts k on k.id = d.contact_id join companies c on c.id = d.company_id
         where d.status = 'pending' order by d.created_at asc limit 20`)
         .map((r) => ({ id: r.id, subject: maskEmailsIn(r.subject), contact: name(r.first_name, r.last_name), role: r.position, company: r.company, createdAt: iso(r.created_at) }))),
-    section(p4, "conversations", async (): Promise<LiveThread[]> => {
+    () => section(p4, "conversations", async (): Promise<LiveThread[]> => {
       const threads = await sql`
         select t.id, t.status, t.escalated, t.escalation_reason, c.name as company, k.first_name, k.last_name,
                coalesce((select max(m.sent_at) from messages m where m.thread_id = t.id), t.updated_at) as last_at
@@ -143,19 +146,24 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
         })),
       }));
     }),
-    section(p4, "actions", async (): Promise<LiveAction[]> =>
+    () => section(p4, "actions", async (): Promise<LiveAction[]> =>
       (await sql`
         select a.id, a.at, a.step, a.result, a.kind, c.name as company
         from agent_actions a left join threads t on t.id = a.thread_id left join companies c on c.id = t.company_id
         order by a.at desc limit 60`)
         .map((r) => ({ id: r.id, at: iso(r.at), step: maskEmailsIn(r.step), result: maskEmailsIn(r.result), kind: r.kind, company: r.company }))),
-    section(p4, "meetings", async (): Promise<LiveMeeting[]> =>
+    () => section(p4, "meetings", async (): Promise<LiveMeeting[]> =>
       (await sql`
         select m.id, m.starts_at, m.invite_sent, m.calendar_status, c.name as company, k.first_name, k.last_name
         from meetings m join threads t on t.id = m.thread_id join companies c on c.id = t.company_id join contacts k on k.id = t.contact_id
         order by m.starts_at asc limit 20`)
         .map((r) => ({ id: r.id, who: name(r.first_name, r.last_name), company: r.company, startsAt: iso(r.starts_at), inviteSent: r.invite_sent, calendarStatus: r.calendar_status }))),
-  ]);
+  ];
+  const out: unknown[] = [];
+  for (const step of steps) out.push(await step());
+  const [emailsSent, replies, meetingsBooked, avgReplySeconds, disagreement, companies, review, conversations, actions, meetings] = out as [
+    number | null, number | null, number | null, number | null, LiveSnapshot["counters"]["disagreement"],
+    Section<LiveCompany[]>, Section<LiveDraft[]>, Section<LiveThread[]>, Section<LiveAction[]>, Section<LiveMeeting[]>];
 
   let agent: LiveSnapshot["agent"] = null;
   if (t.has("agent_heartbeat")) {
@@ -174,10 +182,27 @@ export async function buildSnapshot(): Promise<LiveSnapshot> {
 }
 
 // One snapshot at a time per server instance, reused for 2 s: many open screens cost one set of queries.
+// A hard 10 s limit: if the database stalls, /live answers "coming online" instead of hanging (23 Dec incident).
+const LIMIT_MS = 10_000;
+const offline = (): LiveSnapshot => ({
+  generatedAt: new Date().toISOString(), agent: null,
+  counters: { emailsSent: null, replies: null, meetingsBooked: null, avgReplySeconds: null, disagreement: null },
+  companies: { available: false }, review: { available: false }, conversations: { available: false },
+  actions: { available: false }, meetings: { available: false },
+});
 let cached: { at: number; snap: Promise<LiveSnapshot> } | null = null;
 export function liveSnapshot(): Promise<LiveSnapshot> {
   if (cached && Date.now() - cached.at < 2_000) return cached.snap;
-  const snap = buildSnapshot().catch((e) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<LiveSnapshot>((resolve) => {
+    timer = setTimeout(() => {
+      console.error("live_snapshot_timeout");
+      resetLiveSql();
+      cached = null;
+      resolve(offline());
+    }, LIMIT_MS);
+  });
+  const snap = Promise.race([buildSnapshot().finally(() => clearTimeout(timer)), limit]).catch((e) => {
     cached = null;
     throw e;
   });
