@@ -8,11 +8,13 @@ const isPublic = createRouteMatcher(["/sign-in(.*)", "/no-access", "/live", "/ap
 
 // OPEN_TEAM_VIEW=true (demo): no sign-in, everyone sees the team view, and nothing can be changed:
 // every request other than GET/HEAD is refused here, which covers API routes and server actions alike.
-const open = process.env.OPEN_TEAM_VIEW === "true";
+// OPEN_TEAM_VIEW=full also allows changes (demo on a borrowed laptop; sends still go only to the test inbox).
+const open = process.env.OPEN_TEAM_VIEW === "true" || process.env.OPEN_TEAM_VIEW === "full";
+const readOnly = process.env.OPEN_TEAM_VIEW === "true";
 
 export default clerkMiddleware(async (auth, req) => {
   if (open) {
-    if (req.method !== "GET" && req.method !== "HEAD") {
+    if (readOnly && req.method !== "GET" && req.method !== "HEAD") {
       return Response.json({ error: "Read-only demo: changes are turned off" }, { status: 403 });
     }
     return;

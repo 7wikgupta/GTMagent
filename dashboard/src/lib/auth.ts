@@ -21,7 +21,7 @@ export type Viewer = {
  * Returns null for anyone not allowed.
  */
 export const getViewer = cache(async (): Promise<Viewer | null> => {
-  if (process.env.OPEN_TEAM_VIEW === "true") {
+  if (process.env.OPEN_TEAM_VIEW === "true" || process.env.OPEN_TEAM_VIEW === "full") {
     // Read-only demo (see proxy.ts): every visitor is shown as the first team user.
     const [t] = await sql<Viewer[]>`
       select u.id, u.email, 'Demo viewer' as name, u.role, u.org_id as "orgId", o.name as "orgName", o.plan
