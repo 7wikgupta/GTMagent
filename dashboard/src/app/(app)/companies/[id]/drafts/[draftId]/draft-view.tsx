@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { sourceKind, webUrl, words, type DraftSentence, type DraftSource, type SignalRow } from "@/lib/draft-labels";
 import { Badge, Button, Card, cx } from "@/components/ui";
 
@@ -18,8 +18,10 @@ function Source({ s }: { s: DraftSource }) {
   );
 }
 
-export function DraftView({ to, subject, body, wordCount, sentences, signals, angle, framing }: {
+export function DraftView({ to, subject, body, wordCount, sentences, signals, angle, framing, review }: {
   to: string; subject: string; body: string; wordCount: number; sentences: DraftSentence[]; signals: SignalRow[]; angle: string; framing: string;
+  /** Phase 3: the review panel, shown in place of the plain email. It gets a way to open the breakdown. */
+  review?: (openWhy: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(0);
@@ -27,6 +29,7 @@ export function DraftView({ to, subject, body, wordCount, sentences, signals, an
   const also = signals.filter((s) => s.matched && !s.won);
   const sel = sentences[picked];
 
+  if (!open && review) return <>{review(() => setOpen(true))}</>;
   if (!open) {
     return (
       <Card className="max-w-3xl space-y-4 p-7">
@@ -37,7 +40,7 @@ export function DraftView({ to, subject, body, wordCount, sentences, signals, an
         {body.split("\n\n").map((p, i) => <p key={i} className="whitespace-pre-line leading-relaxed">{p}</p>)}
         <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
           <Button onClick={() => setOpen(true)}>Why this email? See where each line came from</Button>
-          <span className="text-sm text-muted">{wordCount} words · review actions arrive in Phase 3</span>
+          <span className="text-sm text-muted">{wordCount} words</span>
         </div>
       </Card>
     );

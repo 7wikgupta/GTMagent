@@ -111,11 +111,33 @@ def cmd_draft(args) -> int:
         return 1
 
 
+def cmd_feedback(args) -> int:
+    """After a review: the lesson for one record, retrieval for one draft, or any lessons left pending."""
+    from .db.store import Store, connect
+    from .extract.gemini import GeminiClient
+    from .feedback.job import run_lesson, run_pending, run_retrieval
+
+    try:
+        settings = load_settings()
+        settings.env.require("database_url", "gemini_api_key", "gemini_model")
+        llm = GeminiClient(settings.env.gemini_api_key, settings.env.gemini_model, settings.pipeline.gemini)
+        store = Store(connect(settings.env.database_url))
+        if args.lesson:
+            log.info("lesson_status", status=run_lesson(args.lesson, settings, store, llm))
+        if args.retrieve:
+            run_retrieval(args.retrieve, settings, store, llm, trigger="debug")
+        log.info("pending_lessons_done", count=run_pending(settings, store, llm))
+        return 0
+    except Exception as e:      # no traceback: these logs are public
+        log.error("feedback_command_failed", error=type(e).__name__)
+        return 1
+
+
 def cmd_migrate(_args) -> int:
     from .db.store import connect, migrate
     settings = load_settings()
     settings.env.require("database_url")
-    applied = migrate(connect(settings.env.database_url))
+    applied = migrate(connect(settings.env.database_url), upto=getattr(_args, "upto", None))
     log.info("migrations_applied", applied=applied)
     return 0
 
@@ -192,7 +214,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--no-shadow", action="store_true", help="disable the shadow fetcher for this run")
     d = sub.add_parser("draft", help="research and draft one email for a queued job")
     d.add_argument("--job", required=True)
-    sub.add_parser("migrate")
+    f = sub.add_parser("feedback", help="lessons and retrieval after a review (Phase 3)")
+    f.add_argument("--lesson", help="feedback record id")
+    f.add_argument("--retrieve", help="draft id to run retrieval for")
+    m = sub.add_parser("migrate")
+    m.add_argument("--upto", help='stop after this migration, e.g. "003" (applies 003 but not 004)')
     sub.add_parser("check")
     a = sub.add_parser("allow-domain")
     a.add_argument("domain")
@@ -207,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     if cmd == "run" and not hasattr(args, "limit"):
         args = ap.parse_args(["run", *(argv or [])])
     try:
-        return {"run": cmd_run, "draft": cmd_draft, "migrate": cmd_migrate, "check": cmd_check, "allow-domain": cmd_allow_domain,
+        return {"run": cmd_run, "draft": cmd_draft, "feedback": cmd_feedback, "migrate": cmd_migrate, "check": cmd_check, "allow-domain": cmd_allow_domain,
                 "set-plan": cmd_set_plan}[cmd](args)
     except ConfigError as e:
         log.error("config_error", error=str(e))

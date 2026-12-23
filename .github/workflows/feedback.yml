@@ -1,0 +1,51 @@
+name: Feedback
+
+# Started by the dashboard after an edit or reject (the lesson), or from the retrieval debug view.
+# The repo is public, so its logs are too: the inputs are ids, and the job logs only ids and counts.
+on:
+  workflow_dispatch:
+    inputs:
+      feedback_id:
+        description: "Feedback record id (writes its lesson)"
+        required: false
+      draft_id:
+        description: "Draft id (runs retrieval for it)"
+        required: false
+
+run-name: Feedback
+
+concurrency:
+  group: feedback
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  feedback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: pipeline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: pip install uv
+      - name: Install dependencies
+        run: uv sync --frozen --no-dev
+      - name: Lessons and retrieval
+        run: |
+          args=()
+          if [ -n "$FEEDBACK_ID" ]; then args+=(--lesson "$FEEDBACK_ID"); fi
+          if [ -n "$DRAFT_ID" ]; then args+=(--retrieve "$DRAFT_ID"); fi
+          uv run python -m pipeline feedback "${args[@]}"
+        env:
+          FEEDBACK_ID: ${{ inputs.feedback_id }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}

@@ -9,6 +9,9 @@ from datetime import date, timedelta
 import psycopg
 import pytest
 
+import uuid
+
+from pipeline.db.store import Store, connect, migrate
 from pipeline.drafting import checks as ck
 from pipeline.drafting.angle import Source, contact_level, decide
 from pipeline.drafting.generate import build_prompt
@@ -192,6 +195,10 @@ def crash(*_a, **_k):
 
 @pytest.fixture
 def job(store):  # noqa: F811
+    return seed_job(store)
+
+
+def seed_job(store):  # noqa: F811
     c = store.c
     run = c.execute("insert into runs (run_date, trigger) values (current_date, 'local') returning id").fetchone()["id"]
     cid = c.execute("insert into companies (name, domain, status, funding_stage) "
@@ -284,7 +291,7 @@ def test_saved_drafts_are_locked(store, settings, pitch, job):  # noqa: F811
     for sql in ("update drafts set body = 'x'", "update draft_sentences set text = 'x'"):
         with pytest.raises(psycopg.errors.RaiseException):
             store.c.execute(sql)
-    store.c.execute("update drafts set status = 'approved'")      # Phase 3 may move the status on
+    store.c.execute("update drafts set status = 'sent_approved'")      # Phase 3 may move the status on
 
 
 def test_database_refuses_sensitive_text(store, settings, pitch, job):  # noqa: F811
@@ -327,3 +334,25 @@ def test_prompt_never_offers_an_unconfirmed_proof_point(pitch):
     d = choose(pitch, [], [rf()])
     p = build_prompt(pitch, d, first_name="Ada", position="CTO", company="Beta Ops", max_words=150, max_company_facts=2)
     assert "4,000" not in p and "G2" not in p and "HackerRank" not in p
+
+
+@pytest.fixture
+def phase2_store(pg):  # noqa: F811
+    """A database as it is live today: migrations 001 and 002 only."""
+    admin = connect(pg.get_uri())
+    name = "t_" + uuid.uuid4().hex[:10]
+    admin.execute(f"create database {name}")
+    conn = connect(pg.get_uri().replace("/postgres?", f"/{name}?"))
+    assert migrate(conn, upto="002") == ["001_init.sql", "002_drafting.sql"]
+    yield Store(conn)
+    conn.close()
+
+
+def test_drafting_still_works_before_migration_003(phase2_store, settings, pitch):  # noqa: F811
+    s = phase2_store
+    assert not s.phase3
+    assert go(s, settings, pitch, seed_job(s)(), LLM([FACT, SECRET]))
+    assert one(s, "drafts")["status"] == "pending"
+    # Applying the rest later works, and 003 can be applied without 004.
+    assert migrate(s.c, upto="003") == ["003_review.sql"]
+    assert Store(s.c).phase3

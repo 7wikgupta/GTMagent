@@ -32,3 +32,8 @@ body {
 
 /* Older-runs paywall: placeholder rows only (real data never sent), blurred. */
 .locked-blur { filter: blur(5px); user-select: none; pointer-events: none; }
+
+/* /live: new items fade in when they arrive. */
+@keyframes live-in { from { opacity: 0; transform: translateY(-4px); background-color: #fdf6e3; } to { opacity: 1; transform: none; } }
+.live-new { animation: live-in 1.2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .live-new { animation: none; } }

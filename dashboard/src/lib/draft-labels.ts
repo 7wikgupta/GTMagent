@@ -28,3 +28,12 @@ export function sourceKind(s: DraftSource): string {
 export function webUrl(u: string | null | undefined): string | null {
   return u && /^https?:\/\//i.test(u) ? u : null;
 }
+
+/** Review status of a draft (Phase 3). */
+export const DRAFT_STATUS: Record<string, { label: string; tone: "amber" | "green" | "red" | "grey" }> = {
+  pending: { label: "Pending review", tone: "amber" },
+  sent_approved: { label: "Sent · approved", tone: "green" },
+  sent_edited: { label: "Sent · edited", tone: "green" },
+  rejected: { label: "Rejected", tone: "red" },
+  send_failed: { label: "Send failed", tone: "red" },
+};

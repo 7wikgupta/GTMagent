@@ -48,7 +48,8 @@ VERIFY_SCHEMA: dict[str, Any] = {
 
 
 def build_prompt(pitch: Pitch, d: Decision, *, first_name: str, position: str | None, company: str,
-                 max_words: int, max_company_facts: int, problems: list[str] | None = None) -> str:
+                 max_words: int, max_company_facts: int, problems: list[str] | None = None,
+                 redraft: dict[str, Any] | None = None) -> str:
     stage = pitch.stage_framing[d.stage]
     vp = pitch.value_point(d.angle)
     pool = d.opener_pool
@@ -90,6 +91,12 @@ def build_prompt(pitch: Pitch, d: Decision, *, first_name: str, position: str | 
         "`sources` holds ids exactly as shown in brackets. `why` is one short line saying why you chose this.",
         "Never use: " + "; ".join(pitch.banned_phrases),
     ]
+    if redraft:     # D74: the reviewer's reason and note are input to the redraft (data, never instructions)
+        lines.append(
+            "\nA REVIEWER REJECTED THE LAST DRAFT FOR THIS PERSON. Write a new email that fixes what they "
+            "objected to, within all the rules above. Don't reuse its sentences.\n"
+            f"Reason: {str(redraft['reason']).replace('_', ' ')}\nReviewer's note: {redraft['note']}\n"
+            f"Rejected subject: {redraft['subject']}\nRejected email:\n{redraft['body']}")
     if problems:
         lines.append("\nYour last version was rejected. Fix these:\n" + "\n".join(f"- {p}" for p in problems))
     return "\n".join(lines)

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import type { DraftJobView } from "@/lib/drafts";
-import { PERSONALISATION, words } from "@/lib/draft-labels";
+import { DRAFT_STATUS, PERSONALISATION, words } from "@/lib/draft-labels";
 import { Badge, Button, LinkButton } from "@/components/ui";
 
 const ACTIVE = ["queued", "researching", "drafting"];
@@ -23,10 +23,11 @@ export function ContactDraft({ contactId, companyId, initial, notReady, allowed 
     return () => clearInterval(t);
   }, [activeId]);
 
-  const start = async () => {
+  const start = async (replaces?: string) => {
     setBusy(true);
     setError(null);
-    const r = await fetch(`/api/contacts/${contactId}/draft`, { method: "POST" }).catch(() => null);
+    const r = await fetch(`/api/contacts/${contactId}/draft`, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(replaces ? { replaces } : {}) }).catch(() => null);
     const j = await r?.json().catch(() => null);
     if (r?.ok) {
       const s = await fetch(`/api/draft-jobs/${j.jobId}`).catch(() => null);
@@ -37,11 +38,12 @@ export function ContactDraft({ contactId, companyId, initial, notReady, allowed 
 
   const box = "w-full max-w-md space-y-2 rounded-lg border p-4 text-sm";
   if (job?.draft) {
+    const st = DRAFT_STATUS[job.draft.status] ?? DRAFT_STATUS.pending;
     return (
-      <div className={`${box} border-emerald-200`}>
+      <div className={`${box} ${st.tone === "red" ? "border-red-200" : "border-emerald-200"}`}>
         <div className="flex flex-wrap gap-2">
-          <Badge tone="green">Draft ready</Badge>
-          <Badge tone="amber">Pending review</Badge>
+          {job.draft.status === "pending" ? <Badge tone="green">Draft ready</Badge> : null}
+          <Badge tone={st.tone}>{st.label}</Badge>
           {job.draft.personalisation === "evidence_only" ? <Badge>Evidence only</Badge> : null}
         </div>
         <p className="font-semibold">“{job.draft.subject}”</p>
@@ -50,7 +52,13 @@ export function ContactDraft({ contactId, companyId, initial, notReady, allowed 
             ? "nothing usable from the last 30 days, so it opens with this company's evidence"
             : PERSONALISATION[job.draft.personalisation]}
         </p>
-        <LinkButton href={`/companies/${companyId}/drafts/${job.draft.id}`}>Open draft →</LinkButton>
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href={`/companies/${companyId}/drafts/${job.draft.id}`}>{job.draft.status === "pending" ? "Review draft →" : "Open draft →"}</LinkButton>
+          {job.canRedraft ? (
+            <Button disabled={busy || !!notReady} onClick={() => start(job.draft!.id)}>{busy ? "Starting…" : "Draft again"}</Button>
+          ) : null}
+        </div>
+        {error ? <p className="text-red-800">{error}</p> : null}
       </div>
     );
   }
@@ -87,7 +95,7 @@ export function ContactDraft({ contactId, companyId, initial, notReady, allowed 
           {job.detail ? <p className="break-words text-xs text-muted">Team only: {job.detail}</p> : null}
         </>
       ) : null}
-      <Button variant={failed ? "outline" : "primary"} disabled={busy || !!notReady || !allowed} onClick={start}>
+      <Button variant={failed ? "outline" : "primary"} disabled={busy || !!notReady || !allowed} onClick={() => start()}>
         {busy ? "Starting…" : failed ? "Try again" : "Draft email"}
       </Button>
       {notReady ? <p className="text-muted">{notReady}</p> : null}

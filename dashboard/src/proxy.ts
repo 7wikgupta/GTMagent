@@ -3,7 +3,8 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 // Proxy (formerly "middleware" in Next.js ≤15): every route needs a Clerk session
 // except sign-in. Role checks (client vs team) happen on the server in each page
 // and route handler via src/lib/auth.ts, because they need the database.
-const isPublic = createRouteMatcher(["/sign-in(.*)", "/no-access"]);
+// /live and /api/live are the public, read-only demo board (masked data only).
+const isPublic = createRouteMatcher(["/sign-in(.*)", "/no-access", "/live", "/api/live"]);
 
 export default clerkMiddleware(async (auth, req) => {
   if (!isPublic(req)) await auth.protect();

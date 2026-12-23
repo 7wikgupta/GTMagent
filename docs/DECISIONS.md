@@ -370,57 +370,164 @@ Brave gives $5 of free credit a month (about 1,000 searches) and needs a card on
 
 ---
 
-## Build-time decisions (Claude, unconfirmed: review these)
+## Merged from the Phase 2/3 planning chat (`docs/phase3-decisions.md`, 21–23 Dec)
 
-### B1. Schema as plain SQL migrations; psycopg instead of SQLAlchemy/Alembic
-- **Chosen:** `pipeline/src/pipeline/db/migrations/*.sql`, applied by `python -m pipeline migrate` (also run automatically at the start of every run). All SQL lives in `db/store.py`. The dashboard queries the same tables with postgres.js.
-- **Rejected:** SQLAlchemy + Alembic (the plan said this). It adds an ORM layer for ~15 tables, and the TypeScript side couldn't reuse its models anyway.
-- **Tradeoffs:** no auto-generated migrations; schema changes are hand-written SQL.
+Renumbered from D50 so nothing collides. Two entries weren't copied because this log already covers them: "Draft on request" is D40, and "last30days, headless and pinned" is D33's tool plus B14.
 
-### B2. "Contact pending" is shown, not stored as a company status
-- **Chosen:** `companies.status` holds qualified / flagged / dropped / waiting_for_credits / queued. Contact state is a separate `contact_status` (none / pending / found / not_found). The dashboard shows "Contact pending" for qualified + pending, with its own chip and filter.
-- **Why:** a person-set status is never overwritten by a run (D19). Storing `contact_pending` as the status would let the Hunter retry overwrite "qualified" set by a person.
+### D50. Build Phase 2 separately, before Phase 3
+- **Options:** a separate Phase 2 · fold drafting into Phase 3
+- **Chosen:** separate. Phase 3 can't start until drafts exist.
+- **Decided by:** Satwik · 21 Dec
 
-### B3. New internal status `queued`
-- **Chosen:** shortlisted companies are stored as `queued` before assessment. If an assessment crashes (e.g. Gemini down), the company stays `queued` and is retried first on the next run. After 3 failed attempts it becomes `flagged` with the reason "Couldn't assess automatically".
-- **Why:** a crash or an AI outage must not mark companies flagged or dropped. This is the same principle as D15 for credits.
+### D51. Sprinto's pitch is written by Satwik in a config file
+- **Options:** written by Satwik · pulled from Sprinto's website
+- **Chosen:** `config/sprinto_pitch.yaml`, written by Satwik. Drafting is blocked until it's filled (see D42).
+- **Why:** no invented claims about Sprinto.
+- **Decided by:** Satwik · 21 Dec
 
-### B4. Next.js Cache Components turned off
-- **Chosen:** `cacheComponents: false` in `dashboard/next.config.ts`; every page renders per request.
-- **Why:** every page is per-user, authenticated, and reads live data, so there is nothing to prerender. The previous caching model is still supported in Next 16 (not deprecated).
+### D52. The person: what they published themselves; never sensitive topics
+- **Options considered:** banning personal platforms (too blunt) · work-related content only (misses essays on life in general) · anything they published themselves, minus sensitive topics
+- **Chosen:** anything the contact published publicly as an author or speaker, on any topic. Excluded: health, family, relationships, sexuality, religion, politics, location, finances, hardship; content posted by others about them; private accounts; photos. Checked in code. At most one personal hook per email.
+- **Why:** an essay someone chose to publish is meant to be read and responded to. Sensitive details read as surveillance, and several are special-category data under GDPR.
+- **Decided by:** Satwik (the broader scope); Claude (the sensitive-topic list, a fixed rule) · 21 Dec
 
-### B5. Failed page fetches don't use up a question's fetch limit
-- **Chosen:** only successful fetches count toward `fetch_limit` and `extra_page_cap`. Failed fetches cost no BetterFetch credits and have their own cap, `max_failed_fetches_per_company` (default 4). So a 404 on a guessed `/careers` path lets the loop try the next page in the list.
-- **Tradeoffs:** a site with many broken links costs a few extra (free) requests.
+### D53. Phase 3 scope: review screen, test-inbox sending, capture
+- **Chosen:** the class brief's three pieces. Apply and the weekly Measure view come later, but every field they need is captured now. Retrieval is built and tested now (D59).
+- **Decided by:** class brief; Satwik ("tuning and decisions are up to us") · 21 Dec
 
-### B6. Q3 can be answered from the news article (`seed_from_discovery: true`)
-- **Chosen:** if the funding article states Series A/B/C, and the quote is verified against the article text, that counts as "funding stage named". Q3 then needs no page fetch, which saves credits. The evidence trail shows the quote marked "from news article".
-- **Turn off:** `seed_from_discovery: false` in the Evidence Map to always check the careers page.
+### D54. Fixed safety rules for sending
+- **Chosen:** the server rewrites every recipient to the test inbox, refuses to send if none is set, checks the recipient list right before every provider call, has a kill switch, and sends each draft at most once.
+- **Why:** the contacts are real people found by Hunter, so one bug could email a real compliance lead.
+- **Decided by:** Claude, unconfirmed · 21 Dec
 
-### B7. Job-board APIs don't use page credits or the fetch limit
-- **Chosen:** when a careers link points at Greenhouse, Lever or Ashby, the open-role count comes from their public API. It is recorded as evidence with provenance "job board API". It doesn't count toward Q3's fetch limit or the global cap.
+### D55. The raw draft is never changed, and every send has a capture record
+- **Why:** if the raw draft can be overwritten, the before-and-after diff means nothing.
+- **Decided by:** Claude, unconfirmed · 21 Dec
 
-### B8. BetterFetch is asked for HTML too, to find the footer
-- **Chosen:** `formats: ["markdown", "links", "html"]`. The footer is read from the HTML's `<footer>` (or `role=contentinfo`, or a `*footer*` class/id). If none exists, the last part of the markdown is used, but only when it contains a copyright line. Same 1 credit per page.
+### D56. Per-draft score computed at capture time
+- **Chosen:** approved untouched = 0, edited = share of words changed × 100, rejected = 100, following the class formula. Word-level by default; character-level is still open.
+- **Decided by:** class formula; Claude, unconfirmed (word-level) · 21 Dec
 
-### B9. One run row per execution; idempotency per company per day
-- **Chosen:** each execution (scheduled, manual or local) gets its own `runs` row for history. Duplicates are prevented by `run_companies` (unique company + IST date), by skipping companies already processed today, and by unique keys on companies (domain), funding events (article URL) and contacts (company + email).
+### D57. Rich context and review time captured
+- **Chosen:** store contact role, contact level, stage, signals, evidence, prompt version, model, reviewer role and review time.
+- **Why:** later phases can match records by kind of case, and quick blanket approvals become visible (approving untouched scores 0, which rewards rubber-stamping).
+- **Decided by:** Claude, unconfirmed · 21 Dec
 
-### B10. Database tests use an embedded Postgres (`pgserver`)
-- **Why:** the store and runner are tested against real SQL without Docker or a cloud database.
+### D58. Capture the why: reviewer's reason + compulsory note + AI-written lesson
+- **Options:** reviewer states it · AI infers it · both
+- **Chosen:** both. Every edit and reject needs a reason button and a written note (at least 5 words). Gemini turns them into a one-line lesson, labelled `inferred` and correctable by our team.
+- **Why:** a before-and-after pair shows what changed, not why. Lessons are short (~25 tokens), so they scale better than full email pairs in the drafting prompt.
+- **Tradeoffs:** more friction for reviewers. **Risk:** reviewers approve untouched to avoid writing a note, pushing the score toward 0. Watch the untouched-approval share and review times.
+- **Decided by:** Satwik (both, notes compulsory); Claude, unconfirmed (5-word minimum, reason list) · 21 Dec
 
-### B11. Brand colours approximate Sprinto's mulberry palette
-- **Why:** sprinto.com blocked fetching its CSS. The colours are CSS variables in `dashboard/src/app/globals.css`; replace them with the exact brand-kit values.
+### D59. Hybrid retrieval from the start
+- **Options:** a plain filter (same contact level, newest first) until a few hundred records · hybrid from the start
+- **Chosen:** hybrid. Gemini embeddings in pgvector + Postgres full-text, merged with Reciprocal Rank Fusion, filtered by contact level and the last 90 days. Up to 3 lessons. Built and tested in Phase 3; applied to drafting next phase.
+- **Why:** no rebuild later.
+- **Tradeoffs:** with under ~100 records in month one it will barely beat a plain filter. One embedding call per record.
+- **Decided by:** Satwik · 21 Dec
 
-### B13. Access rules can name one exact address, which overrides its domain
-- **Why:** Satwik needs team access while the rest of mastersunion.org is client (18 Dec). Domain-only rules couldn't express that.
-- **Chosen:** an `allowed_domains` entry is either a domain (`sprinto.com`) or one address (`name@company.com`). At sign-in the exact address wins over its domain. Changing a rule also updates people who already signed in; a domain change never overrides a person with their own address rule. Same command: `python -m pipeline allow-domain <domain or address> <client|team>`.
+### D60. The test inbox can be changed from the dashboard, within an allowlist
+- **Options:** environment variable only · free-text dashboard setting · dashboard setting + allowlist
+- **Chosen:** a team-only dashboard setting, limited to addresses or owned domains in `TEST_INBOX_ALLOWLIST` (env var). Public email domains can only be listed as exact addresses. Every change is confirmed, logged and posted to Slack, with a "Send test email" check. The send-time guard re-checks the allowlist.
+- **Why:** quick to change without a redeploy, and a mistyped or pasted address can't reach a real person.
+- **Decided by:** Satwik (changeable from the dashboard); Claude, unconfirmed (allowlist rules, ban on public domains) · 23 Dec
 
-### B12. Other small choices
-- Run date uses the IST calendar date (D4).
-- D35 applied: `GEMINI_MODEL=gemini-3.8-flash`, the newest Flash model on the key as of 18 Dec (`gemini-flash-latest` is not served by the API).
-- Free-plan clients see at most 8 blurred placeholder rows. Only the count of older runs is sent, never their data.
-- GitHub's dispatch API doesn't return a run ID, so "Run now" links to the workflow's runs page. Once the run starts, the run row's own GitHub link replaces it.
-- Google News items are never fetched (their links are Google redirects). Their domain comes from search grounding.
-- Node 26 was installed with Homebrew on the build machine; CI uses Node 24 LTS.
-- Supabase from GitHub Actions must use the pooler URL (IPv4), because the direct database host is IPv6-only.
+### D61. Default test inbox: a real inbox, run by an outside evaluation agent
+- **Chosen:** a real inbox, not a sandbox service. It is the starting value and the only allowlisted address, stored in env settings only and never committed.
+- **Tradeoffs:** test emails show the prospect's name and company details, so anyone with access to that inbox sees that data. Deliverability depends on how the sender is set up.
+- **Decided by:** Satwik · 23 Dec
+
+### D62. Test emails are identical to real ones: no test markers
+- **Options:** a visible "[TEST] Intended for…" banner · exactly what a real recipient would get
+- **Chosen:** exact email. No banner, subject prefix, footer or custom header. The `To` header shows the intended recipient's name with the test inbox's address. The real address is stored only in the database. Isolation comes only from the allowlisted destination and the send-time guard.
+- **Why:** the test inbox is a graded simulation inbox.
+- **Tradeoffs:** a forwarded copy looks real; the database record is the only proof of who it was meant for.
+- **Decided by:** Satwik · 23 Dec
+
+## Phase 3 decisions (Satwik · 23 Dec, plan approved with these)
+
+### D63. Email provider: Gmail SMTP for now
+- **Options:** Resend + our subdomain · Brevo · Gmail SMTP
+- **Chosen:** Gmail SMTP. From = the sender name in `sprinto_pitch.yaml` at our own domain. Never a sprinto.com address.
+- **Why:** no new provider or DNS work to start.
+- **Tradeoffs:** no provider-side duplicate protection, so ours must prevent double sends. Which "our domain" and account is still open (see the Phase 3 open list).
+
+### D64. Embeddings: gemini-embedding-2 at 768 dimensions
+- **Rejected:** gemini-embedding-001; 1,536 or 3,072 dimensions.
+
+### D65. Who reviews: client and team, role logged on each record
+- **Also:** retrieval prefers client-role lessons and falls back to team ones.
+
+### D66. Edit measure: word level
+- Share = (words deleted + words inserted) ÷ (scored words in raw + scored words in final), capped at 1. Scored words = subject + AI-written sentences; the ask, sender line and opt-out are excluded.
+- **Rejected:** character level.
+
+### D67. Weekly score grouped by contact level and angle (both indexed now)
+
+### D68. Recipient changes: both "same person, new address" and "different person"
+
+### D69. Lesson and embedding are written by a GitHub job; sending runs in a Vercel route
+- **Rejected:** lessons in the background on Vercel; sending from a GitHub job.
+
+### D70. Reply-To is a real mailbox Satwik can read
+- Address to be confirmed, with a check that a reply to it doesn't bounce.
+
+### D71. Slack webhook for test-inbox changes; email the team until it is set
+
+### D72. The edit checks live in one place: the Vercel send route
+- **Rejected:** matching Python and TypeScript copies.
+- Phase 2's Python checks still check generated drafts. Both read the same config files, so rule values (banned phrases, word limit, opt-out, sender) are defined once.
+
+### D73. Sender: Satwik's personal Gmail account (changed 23 Dec)
+- **Chosen:** Gmail SMTP (`smtp.gmail.com:465`) as Satwik's personal gmail.com account, signing in with an App Password. The address lives in env only (`SENDER_SMTP_USER`) and is never committed. From is the name in `sender_name_and_title` with that address. Reply-To is the same mailbox, so Satwik can read replies (D70).
+- **Changed from:** Satwik's Masters' Union Google Workspace mailbox, chosen earlier on 23 Dec. MU accounts have app passwords turned off, so that mailbox can't sign in to SMTP.
+- **Why:** the test inbox is an outside evaluation agent and nobody here controls its domain. We can't send as sprinto.com (DMARC `p=quarantine`). Sending through Google as the account itself signs mail for gmail.com, whose DMARC is `p=none`.
+- **Checked:** `scripts/smoke_sender.py` (23 Dec) passed. The SMTP send to itself was accepted, and IMAP found it in the inbox by our own Message-ID, unchanged. So Gmail keeps the Message-ID we set, which reply matching will need. This is a self-send, so it says nothing yet about delivery or spam filtering at the test inbox.
+- **Tradeoffs:**
+  - The From address is visibly a personal gmail.com address, not a company domain.
+  - Gmail's sending limits apply: about 500 recipients a day.
+  - There's no duplicate protection on the provider's side; our own Message-ID and `email_sends` cover it.
+- **Decided by:** Satwik · 23 Dec
+
+### D74. Redraft after a reject
+- **Chosen:** "Draft again" makes a new locked draft linked to the rejected one. At most 2 drafts per contact. The redraft gets the rejected draft's reason and note as input.
+- **Rejected:** the contact stays rejected.
+- **Decided by:** Satwik · 23 Dec
+
+### D75. Apply comes next phase
+- **Chosen:** retrieval is built, tested and logged for each new draft, but the drafting prompt doesn't change.
+- **Rejected:** now behind `APPLY_LESSONS=false`.
+- **Decided by:** Satwik · 23 Dec
+
+### D76. Build choices made while building Phase 3 (Claude, within the approved plan · 23 Dec)
+- **The raw draft isn't copied into `feedback_records`.** The view `feedback_records_v` joins it from the locked `drafts` row, so the two copies can never differ (D55).
+- **Delivery has its own table, `email_sends`.** It holds one row per draft, our own Message-ID and the attempt count. A retry reuses the Message-ID, so the inbox can treat it as a duplicate. A send stuck for more than 10 minutes can be retried by the team.
+- **A recipient change with an untouched email counts as "approved".** It needs a reason and note, scores 0 and gets no lesson. It still counts towards the recipient-change rate.
+- **"Cosmetic":**
+  - The reviewer's "Typo / formatting only" chip makes an edit cosmetic straight away, with no Gemini call.
+  - Otherwise, an edit under 3% of words that Gemini says doesn't change the meaning becomes cosmetic by rule.
+  - Gemini's own view is stored next to it, for the DP5 labels to measure.
+  - Once cosmetic, a record can't be made non-cosmetic.
+- **Lessons Gemini gets wrong aren't stored. They're flagged for the team.** That covers a lesson that copies 10+ words of the email, runs over 40 words, or contradicts the reviewer's note. The team can write or correct a lesson on **Lessons**. A corrected lesson is re-embedded, and Gemini is not asked again.
+- **The "Send test email" button exists, but nothing goes out without Satwik's go-ahead.** Its email lands in the outside evaluation agent's inbox. The Reply-To check is one email from the sending mailbox to itself.
+- **Clients see the review result (diff, reason, note) but never the lesson or the trace.** When sending is blocked, clients see neutral wording; the team sees the actual reason.
+
+### D77. Public /live board for the demo (Satwik asked · built 23 Dec)
+- **Chosen:**
+  - `/live` and `/api/live` are public and read-only, with no login; every other route still needs sign-in.
+  - The board polls every 3 seconds. The server reuses one snapshot for 2 seconds, so many open screens don't add database load.
+  - It shows only safe fields. Contact emails are masked as `p***@domain`, and so is any email inside message text. There are no credits, traces, prompts, vendor names or sender address.
+  - A table that isn't live yet shows "Coming online".
+- **Data contract for Phase 4:** `004_live.sql` plus `dashboard/src/lib/live/types.ts` define threads, messages, agent_readings, agent_actions and meetings. Not applied yet.
+- **Shipping before migration 003:** the app runs on the live database without 003.
+  - Phase 3 pages show "Coming online" and their API routes answer 503.
+  - Drafting skips redrafts and retrieval.
+  - `migrate --upto 003` applies 003 without 004.
+- **Tradeoffs:**
+  - Company names, contact names and roles are public on this page. Contacts carry a "Demo only" tag.
+  - Message bodies will be public once Phase 4 writes them.
+- **Decided by:** Satwik (scope) · Claude (details) · 23 Dec
+
+### Still open for Phase 3
+- ~~Confirm or overturn D54–D58 and D60~~ Confirmed by Satwik, 23 Dec.

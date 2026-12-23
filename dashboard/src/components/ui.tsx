@@ -77,6 +77,19 @@ export function Td({ className, ...p }: ComponentProps<"td">) {
   return <td className={cx("px-3 py-2.5 align-top text-sm", className)} {...p} />;
 }
 
+/** A feature whose database tables aren't live yet. */
+export function ComingOnline({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="rounded-xl border border-dashed border-line bg-white px-5 py-8 text-center">
+      <span className="inline-flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1 text-sm font-medium text-blue-800">
+        <span className="h-2 w-2 rounded-full bg-blue-500" aria-hidden /> Coming online
+      </span>
+      <p className="mt-3 font-semibold">{title}</p>
+      {children ? <p className="mt-1 text-sm text-muted">{children}</p> : null}
+    </div>
+  );
+}
+
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="px-5 py-10 text-center text-sm text-muted">{children}</div>;
 }

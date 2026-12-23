@@ -32,6 +32,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      # The review/send tests run against an embedded Postgres from the pipeline's environment.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv && uv sync --frozen --project ../pipeline
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint

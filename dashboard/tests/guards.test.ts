@@ -28,7 +28,8 @@ test("every client page calls requireViewer()", () => {
 });
 
 test("team-only API routes check the team role", () => {
-  const teamRoutes = ["credits/check", "run-now", "run-status", "comparison/unlock"];
+  const teamRoutes = ["credits/check", "run-now", "run-status", "comparison/unlock", "test-inbox", "test-inbox/check",
+    "lessons/[id]", "retrieval/judge", "retrieval/run", "edit-labels"];
   for (const r of teamRoutes) {
     assert.match(readFileSync(join(root, "api", r, "route.ts"), "utf8"), /apiViewer\(true\)/, r);
   }
@@ -58,7 +59,9 @@ test("drafting: signed-in users may start and watch, only the team sees traces",
   assert.match(start, /\{ job_id: job\.jobId \}/); // nothing else goes into a public workflow run
   assert.match(readFileSync(join(root, "api/draft-jobs/[id]/route.ts"), "utf8"), /await apiViewer\(\)/);
   const draft = readFileSync(join(root, "(app)/companies/[id]/drafts/[draftId]/page.tsx"), "utf8");
-  assert.match(draft, /viewer\.role === "team" \? \(\s*<Link href=\{`\/internal\/traces/);
+  assert.match(draft, /const team = viewer\.role === "team";/);
+  assert.match(draft, /\{team \? <Link href=\{`\/internal\/traces/);
+  assert.match(draft, /lesson: team \? f\.lesson : null/);   // lessons are team only
   assert.doesNotMatch(draft, /t\.generation|t\.research|t\.\*/);
 });
 
@@ -73,4 +76,18 @@ test("pitch placeholders block drafting, unconfirmed proof points don't", async 
     pitchBlockers({ sender: "TODO, name", tone: "ok", value_points: [{ point: "CONFIRM" }], proof_points: [{ status: "CONFIRM" }] }),
     ["sender", "value_points[0].point"],
   );
+});
+
+test("every send goes through the guard: the provider is only called inside guardedSend", () => {
+  const lib = fileURLToPath(new URL("../src/lib/", import.meta.url));
+  const all = [...files(root, /\.(ts|tsx)$/), ...files(lib, /\.(ts|tsx)$/)];
+  const callers = all.filter((p) => /\.send\(|sendMail\(/.test(readFileSync(p, "utf8")));
+  assert.deepEqual(callers.map((p) => p.split("/src/")[1]).sort(), ["lib/alerts.ts", "lib/mail/transport.ts"]);
+  assert.match(readFileSync(join(lib, "mail/transport.ts"), "utf8"), /assertSafeSend\(m, ctx\);\s+return mailer\.send\(m\)/);
+});
+
+test("review routes need a signed-in user", () => {
+  for (const r of ["drafts/[id]/check", "drafts/[id]/review", "drafts/[id]/retry"]) {
+    assert.match(readFileSync(join(root, "api", r, "route.ts"), "utf8"), /apiViewer\(\)/, r);
+  }
 });

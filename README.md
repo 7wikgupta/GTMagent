@@ -86,6 +86,11 @@ All secrets come from env vars: `.env` locally, GitHub Secrets/Variables in Acti
 | `COMPARISON_PASSWORD` | | ✓ | Extra password for the Fetcher comparison page |
 | `GITHUB_DISPATCH_TOKEN`, `GITHUB_REPO` | | ✓ | Run now and Draft email buttons |
 | `UPGRADE_CONTACT_URL` | | ✓ | "Contact us to upgrade" link |
+| `SENDING_ENABLED` | | ✓ | Kill switch. Anything but `true` blocks every send |
+| `TEST_INBOX_ADDRESS`, `TEST_INBOX_ALLOWLIST` | | ✓ | Where every reviewed email goes, and the addresses or `@domains` it may be. The allowlist changes only by redeploying |
+| `SENDER_SMTP_USER`, `SENDER_SMTP_APP_PASSWORD` | | ✓ | The Gmail account that sends, and its App Password |
+| `REPLY_TO_ADDRESS` | | ✓ | Optional; defaults to the sending mailbox |
+| `GITHUB_FEEDBACK_WORKFLOW_FILE` | | ✓ | `feedback.yml`: writes lessons after a review |
 
 ---
 
@@ -176,7 +181,7 @@ Check a change with `uv run python -m pipeline check`. An invalid config fails b
 3. **Draft:** Gemini writes one email. Every line is checked against its source; one retry, then it fails.
 4. **Save:** the draft is locked, with a full trace (**Draft traces**, team only).
 
-Nothing is sent: review and sending are Phase 3.
+Phase 2 sends nothing; section 9 covers review and sending.
 
 - **Before the first deploy with Phase 2:** apply the migration (`uv run python -m pipeline migrate`) *before* the dashboard goes live, because company pages read the new tables.
 - **Pitch file:** drafting is blocked while any field except a proof point says `CONFIRM` or `TODO`. To use a proof point, set its `status` to start with `confirmed`. The repo is public, so the file is too.
@@ -187,9 +192,44 @@ Nothing is sent: review and sending are Phase 3.
 
 ---
 
-## 9. Tests
+## 9. Review, send to the test inbox, capture (Phase 3)
+
+**Drafts to review** lists pending drafts. On a draft, a reviewer can approve, edit or reject, and can change the recipient.
+
+- **No email reaches a real contact.** Every send goes to the test inbox, and three things enforce it:
+  - The recipient is rewritten.
+  - A final guard (`dashboard/src/lib/mail/guard.ts`) checks every message just before it goes out.
+  - The `SENDING_ENABLED` kill switch.
+
+  The email itself carries no test marker. `To` shows the intended person's name with the test inbox's address. The real address stays in the database.
+- **Edits are checked before sending:**
+  - Sending is blocked if the opt-out line, the sender line or the contact's name is missing, a banned phrase is used, or the email is too long.
+  - A line with a number, date or name that isn't in the research gets a warning.
+  - The checks live only in `dashboard/src/lib/review/` (D72).
+- **Every review is stored.** `feedback_records` keeps who reviewed, their role, a reason and note (required unless the draft was approved untouched), the final text and a 0–100 disagreement score. The raw draft is never changed.
+- **Lessons:** `.github/workflows/feedback.yml` has Gemini write a one-sentence lesson from the reason and note, then embeds it. Small edits that don't change the meaning are cosmetic: they get no lesson and are never retrieved.
+- **Retrieval:**
+  - It finds up to 3 past lessons for a new draft: same contact level, last 90 days, by both meaning and exact words. Client lessons come first.
+  - Phase 3 only logs them. Using them in drafting is next phase (D75).
+  - Team pages: **Lessons** (correct lessons, label edits as signal or noise) and **Retrieval** (why each lesson was picked, and relevance judgments).
+- **Redraft:** after a reject, "Draft again with this feedback" writes one more draft, with the reason and note. At most 2 drafts per contact.
+- **Test inbox:** shown on **Runs & credits** (team only). It can be changed there, but only to an address on the allowlist. Every change is logged.
+- **Before the first deploy with Phase 3:** apply the migration (`uv run python -m pipeline migrate`). It installs `pgvector` and changes `drafts`.
+- **Run by hand:**
+  - Lessons: `uv run python -m pipeline feedback --lesson <feedback_records id>`. Pending lessons are also swept on every call.
+  - Retrieval for one draft: `uv run python -m pipeline feedback --retrieve <draft id>`.
+
+---
+
+## Public live board
+
+`/live` is a read-only, logged-out view for demos. It polls `/api/live` every 3 seconds and shows masked contact emails only. Sections whose tables aren't in the database yet show "Coming online". Phase 4's tables are in `004_live.sql`, and their types in `dashboard/src/lib/live/types.ts`. Apply only Phase 3 with `uv run python -m pipeline migrate --upto 003`.
+
+---
+
+## 10. Tests
 ```bash
-cd pipeline && uv run pytest        # rules, loop, shadow isolation, credits, idempotency (embedded Postgres)
-cd dashboard && npm test            # POC picker parity, server-side role guards
+cd pipeline && uv run pytest        # rules, loop, credits, drafting, lessons, retrieval (embedded Postgres)
+cd dashboard && npm test            # role guards, edit checks, score, send guard, review flow (embedded Postgres via uv)
 ```
 No test makes a real network call.

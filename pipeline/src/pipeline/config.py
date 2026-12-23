@@ -291,6 +291,21 @@ class DraftingCfg(BaseModel):
     temperature: float = 0.4
 
 
+class FeedbackCfg(BaseModel):
+    """Phase 3 lessons and retrieval (D59, D64, D65)."""
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dims: int = 768                      # must match vector(768) in 003_review.sql
+    lesson_max_words: int = 40
+    cosmetic_share: float = 0.03                   # under this, an edit with no change in meaning is cosmetic
+    k: int = 3
+    window_days: int = 90
+    candidates: int = 20                           # per method, before fusion
+    min_similarity: float = 0.35                   # cosine; below this a record is never returned
+    rrf_k: int = 60
+    angle_boost: float = 0.5                       # extra fused score, as a share of a first-place rank
+    stage_boost: float = 0.25
+
+
 class PipelineCfg(BaseModel):
     shortlist_size: int = Field(default=10, ge=1)
     rediscover_after_days: int = 180
@@ -303,6 +318,7 @@ class PipelineCfg(BaseModel):
     raw_texts: RawTextsCfg = RawTextsCfg()
     research: ResearchCfg = ResearchCfg()
     drafting: DraftingCfg = DraftingCfg()
+    feedback: FeedbackCfg = FeedbackCfg()
 
 
 # ── Env ─────────────────────────────────────────────────────────────────────

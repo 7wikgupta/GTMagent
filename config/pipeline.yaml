@@ -64,3 +64,16 @@ drafting:
   max_company_facts: 2        # D44
   max_facts_in_prompt: 8
   temperature: 0.4
+
+feedback:                     # Phase 3: lessons from reviews, and retrieval of past corrections
+  embedding_model: gemini-embedding-2
+  embedding_dims: 768         # the database column is vector(768)
+  lesson_max_words: 40        # a longer lesson is flagged, not stored
+  cosmetic_share: 0.03        # edits under 3% of scored words, with no change in meaning, are cosmetic
+  k: 3                        # lessons returned per draft
+  window_days: 90
+  candidates: 20              # per method (meaning, exact words) before they are merged
+  min_similarity: 0.35        # cosine similarity; anything lower is never returned
+  rrf_k: 60                   # Reciprocal Rank Fusion constant
+  angle_boost: 0.5            # same angle: extra score worth half a first place
+  stage_boost: 0.25           # same stage: a quarter

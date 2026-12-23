@@ -89,6 +89,14 @@ class GeminiClient:
                 "tokens_in": getattr(um, "prompt_token_count", None) or 0,
                 "tokens_out": getattr(um, "candidates_token_count", None) or 0}
 
+    def embed(self, text: str, *, model: str, dims: int) -> list[float]:
+        """One embedding, cut to `dims` numbers and scaled to length 1 so cosine distance is meaningful."""
+        cfg = self._genai.types.EmbedContentConfig(output_dimensionality=dims)
+        resp = self._call(lambda: self.client.models.embed_content(model=model, contents=text, config=cfg))
+        v = list(resp.embeddings[0].values)
+        n = sum(x * x for x in v) ** 0.5 or 1.0
+        return [x / n for x in v]
+
     def grounded(self, prompt: str) -> tuple[str, list[str]]:
         """Google Search grounding. Returns (answer text, source URLs)."""
         types = self._genai.types

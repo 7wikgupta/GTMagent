@@ -18,6 +18,7 @@ from ..research.facts import extract_facts, funding_facts, url_works
 from ..research.last30days import pinned_commit
 from . import checks as ck
 from .angle import Decision, decide, evidence_sources, research_sources
+from ..feedback.job import run_retrieval
 from .generate import PROMPT_VERSION, SCHEMA, SYSTEM, VERIFY_SCHEMA, VERIFY_SYSTEM, build_prompt
 from .pitch import Pitch
 
@@ -78,13 +79,14 @@ def _research(job: dict, settings: Settings, store: Any, llm: Any, pitch: Pitch,
 
 
 def _write(job: dict, pitch: Pitch, d: Decision, settings: Settings, llm: Any,
-           attempts: list[dict]) -> ck.Email:
+           attempts: list[dict], redraft: dict | None = None) -> ck.Email:
     cfg = settings.pipeline.drafting
     first = (job["first_name"] or "").strip()
     problems: list[str] = []
     for n in range(1, ATTEMPTS + 1):
         prompt = build_prompt(pitch, d, first_name=first, position=job["position"], company=job["company_name"],
-                              max_words=cfg.max_words, max_company_facts=cfg.max_company_facts, problems=problems)
+                              max_words=cfg.max_words, max_company_facts=cfg.max_company_facts, problems=problems,
+                              redraft=redraft)
         rec: dict[str, Any] = {"attempt": n, "system": SYSTEM, "prompt": prompt, "raw": None, "tokens_in": 0,
                                "tokens_out": 0, "checks": []}
         attempts.append(rec)
@@ -122,6 +124,8 @@ def run_draft_job(job_id: str, settings: Settings, store: Any, llm: Any, pitch: 
         state: dict[str, Any] = {}
         research: dict[str, Any] = {"run_id": None, "status": "failed", "reused": False}
         decision: Decision | None = None
+        redraft: dict | None = None
+        version = PROMPT_VERSION
         attempts: list[dict] = []
         timings: dict[str, float] = {}
 
@@ -131,7 +135,7 @@ def run_draft_job(job_id: str, settings: Settings, store: Any, llm: Any, pitch: 
 
         def trace(draft_id: str | None = None) -> dict[str, Any]:
             timings["total_s"] = round(time.monotonic() - t0, 1)
-            gen = {"prompt_version": PROMPT_VERSION, "model": llm.model,
+            gen = {"prompt_version": version, "model": llm.model, "redraft_of": str(job["replaces_draft_id"]) if job.get("replaces_draft_id") else None,
                    "settings": {"temperature": settings.pipeline.drafting.temperature}, "attempts": attempts}
             return {"decision": decision.trace() if decision else {}, "research": research, "generation": gen,
                     "timings": timings}
@@ -142,6 +146,12 @@ def run_draft_job(job_id: str, settings: Settings, store: Any, llm: Any, pitch: 
             if job["company_status"] != "qualified" or job["has_draft"] or not (job["first_name"] or "").strip():
                 raise DraftError("This contact can't be drafted for right now.",
                                  "company not qualified, a draft already exists, or the contact has no first name")
+            if job.get("replaces_draft_id"):
+                redraft = store.rejected_draft(str(job["replaces_draft_id"]))
+                if redraft is None or job["drafts_so_far"] >= 2:
+                    raise DraftError("This contact can't be drafted for again.",
+                                     "the replaced draft isn't rejected, or the contact has 2 drafts already")
+                version = f"{PROMPT_VERSION}+redraft"
             cleanup(store, raw_store, settings.pipeline.research.retention_days)
             http = httpx.Client(timeout=10)
             research = _research(job, settings, store, llm, pitch, raw_store, progress, collector,
@@ -157,15 +167,20 @@ def run_draft_job(job_id: str, settings: Settings, store: Any, llm: Any, pitch: 
                 raise DraftError("There isn't enough verified information about this company to write an email.")
             progress("drafting", research_status=research["status"], facts_kept=len(rf), angle=decision.angle,
                      why=decision.why)
-            email = _write(job, pitch, decision, settings, llm, attempts)
+            email = _write(job, pitch, decision, settings, llm, attempts, redraft)
             timings["drafting_s"] = round(time.monotonic() - t0 - timings["research_s"], 1)
             kind, hook = ck.personalisation(email)
             proof = next((x["id"] for s in email.sentences for x in s.sources if x["type"] == "proof_point"), None)
-            store.save_draft(job, email, trace(), kind=kind, hook=hook, signal_id=decision.signal_id,
+            draft_id = store.save_draft(job, email, trace(), kind=kind, hook=hook, signal_id=decision.signal_id,
                              angle=decision.angle, stage=decision.stage, contact_level=decision.contact_level,
                              proof_point_id=proof, research_run_id=research["run_id"],
-                             prompt_version=PROMPT_VERSION, model=llm.model)
+                             prompt_version=version, model=llm.model)
             log.info("draft_saved", words=email.words, personalisation=kind, attempts=len(attempts), **timings)
+            try:     # D75: log what retrieval would return; the prompt doesn't use it yet
+                if getattr(store, "phase3", True):     # needs migration 003
+                    run_retrieval(draft_id, settings, store, llm, trigger="draft_job")
+            except Exception as e:
+                log.warn("retrieval_log_failed", error=type(e).__name__)
             return True
         except DraftError as e:
             store.fail_draft_job(job_id, e.public, e.detail, trace())

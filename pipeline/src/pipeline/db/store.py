@@ -23,11 +23,14 @@ def connect(url: str) -> psycopg.Connection:
     return psycopg.connect(url, autocommit=True, row_factory=dict_row, prepare_threshold=None)
 
 
-def migrate(conn: psycopg.Connection) -> list[str]:
+def migrate(conn: psycopg.Connection, upto: str | None = None) -> list[str]:
+    """Applies pending migrations in order. `upto` (e.g. "003") stops after the file starting with it."""
     conn.execute("create table if not exists schema_migrations (name text primary key, applied_at timestamptz default now())")
     done = {r["name"] for r in conn.execute("select name from schema_migrations").fetchall()}
     applied = []
     for f in sorted(MIGRATIONS.glob("*.sql")):
+        if upto and f.name[:len(upto)] > upto:
+            break
         if f.name in done:
             continue
         with conn.transaction():
@@ -37,6 +40,11 @@ def migrate(conn: psycopg.Connection) -> list[str]:
     return applied
 
 
+def _vec(v: list[float] | None) -> str | None:
+    """pgvector's text form; psycopg has no vector type of its own."""
+    return None if v is None else "[" + ",".join(f"{x:.7g}" for x in v) + "]"
+
+
 def _j(v: Any) -> Jsonb:
     return Jsonb(v)
 
@@ -44,6 +52,15 @@ def _j(v: Any) -> Jsonb:
 class Store:
     def __init__(self, conn: psycopg.Connection):
         self.c = conn
+        self._phase3: bool | None = None
+
+    @property
+    def phase3(self) -> bool:
+        """True once migration 003 (review, send, capture) is applied. Until then drafting works as in Phase 2."""
+        if self._phase3 is None:
+            self._phase3 = bool(self.c.execute(
+                "select to_regclass('public.feedback_records') is not null as ok").fetchone()["ok"])
+        return self._phase3
 
     # ── orgs ───────────────────────────────────────────────────────────────
     def ensure_org(self, slug: str, name: str, kind: str = "client") -> str:
@@ -276,10 +293,22 @@ class Store:
         if not got:
             return None
         # The contact's email address is left out on purpose: nothing in this job needs it.
+        if not self.phase3:     # before migration 003: no redrafts
+            return self.c.execute(
+                """select j.id, j.contact_id, j.company_id, c.name as company_name, c.domain, c.funding_stage,
+                          c.status as company_status, k.first_name, k.last_name, k.position, k.matched_tier,
+                          null::uuid as replaces_draft_id,
+                          exists (select 1 from drafts d where d.contact_id = k.id) as has_draft,
+                          (select count(*) from drafts d where d.contact_id = k.id) as drafts_so_far
+                   from draft_jobs j join companies c on c.id = j.company_id join contacts k on k.id = j.contact_id
+                   where j.id = %s""", (job_id,)).fetchone()
         return self.c.execute(
             """select j.id, j.contact_id, j.company_id, c.name as company_name, c.domain, c.funding_stage,
                       c.status as company_status, k.first_name, k.last_name, k.position, k.matched_tier,
-                      exists (select 1 from drafts d where d.contact_id = k.id) as has_draft
+                      j.replaces_draft_id,
+                      exists (select 1 from drafts d where d.contact_id = k.id
+                              and d.id is distinct from j.replaces_draft_id) as has_draft,
+                      (select count(*) from drafts d where d.contact_id = k.id) as drafts_so_far
                from draft_jobs j join companies c on c.id = j.company_id join contacts k on k.id = j.contact_id
                where j.id = %s""", (job_id,)).fetchone()
 
@@ -311,17 +340,19 @@ class Store:
             for x in ids:
                 if x["id"] not in used[x["type"]]:
                     used[x["type"]].append(x["id"])
+        extra = ", replaces_draft_id" if self.phase3 else ""     # column added by migration 003
         with self.c.transaction():
             did = str(self.c.execute(
-                """insert into drafts (job_id, contact_id, company_id, research_run_id, subject, body, word_count,
+                f"""insert into drafts (job_id, contact_id, company_id, research_run_id, subject, body, word_count,
                      sign_off, signal_id, angle, stage, contact_level, value_point_id, proof_point_id, personalisation,
-                     personalisation_hook, claims_used, research_fact_ids, evidence_ids, prompt_version, model)
-                   values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                     personalisation_hook, claims_used, research_fact_ids, evidence_ids, prompt_version, model{extra})
+                   values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                     {", %s" if extra else ""})
                    returning id""",
                 (job["id"], job["contact_id"], job["company_id"], research_run_id, email.subject, email.body,
                  email.words, email.sign_off, signal_id, angle, stage, contact_level, angle, proof_point_id, kind,
                  _j(hook), _j(claims), _j(used["research_fact"]), _j(used["evidence"]), prompt_version,
-                 model)).fetchone()["id"])
+                 model, *([job.get("replaces_draft_id")] if extra else []))).fetchone()["id"])
             for i, s in enumerate(email.sentences):
                 self.c.execute("insert into draft_sentences (draft_id, position, text, role, sources, why) "
                                "values (%s, %s, %s, %s, %s, %s)", (did, i, s.text, s.role, _j(s.sources), s.why))
@@ -329,6 +360,87 @@ class Store:
             self.c.execute("update draft_jobs set state = 'pending', finished_at = now(), heartbeat_at = now() "
                            "where id = %s", (job["id"],))
         return did
+
+    def rejected_draft(self, draft_id: str) -> dict | None:
+        """What a redraft is given (D74): the rejected email and the reviewer's reason and note."""
+        return self.c.execute(
+            "select d.subject, d.body, f.reason, f.note from drafts d join feedback_records f on f.draft_id = d.id "
+            "where d.id = %s and d.status = 'rejected' and f.action = 'rejected'", (draft_id,)).fetchone()
+
+    # ── Phase 3: lessons and retrieval ─────────────────────────────────────
+    def feedback_for_lesson(self, feedback_id: str) -> dict | None:
+        r = self.c.execute(
+            """select id, draft_id, company_id, action, reason, note, raw_subject, raw_body, final_subject,
+                      final_body, sentence_changes, words_changed_share, recipient_change, contact_level, stage,
+                      angle, lesson_status, lesson_meta, lesson, lesson_source, context->>'buyer' as buyer
+               from feedback_records_v where id = %s""", (feedback_id,)).fetchone()
+        return r
+
+    def save_lesson(self, feedback_id: str, *, status: str, lesson: str | None = None,
+                    embedding: list[float] | None = None, search: str | None = None, labels: list[str] | None = None,
+                    gemini_cosmetic: bool | None = None, meta: dict | None = None, flag: str | None = None,
+                    cosmetic_rule: bool = False) -> None:
+        self.c.execute(
+            """update feedback_records set lesson_status = %s, lesson = %s, lesson_flag = %s,
+                 embedding = %s::vector, search_text = case when %s::text is null then null
+                                                       else to_tsvector('english', %s::text) end,
+                 change_labels = coalesce(%s, change_labels), gemini_cosmetic = coalesce(%s, gemini_cosmetic),
+                 lesson_meta = lesson_meta || %s,
+                 cosmetic = cosmetic or %s,
+                 cosmetic_source = case when not cosmetic and %s then 'rule' else cosmetic_source end
+               where id = %s""",
+            (status, lesson, flag, _vec(embedding), search, search, _j(labels) if labels is not None else None,
+             gemini_cosmetic, _j(meta or {}), cosmetic_rule, cosmetic_rule, feedback_id))
+
+    def pending_lessons(self) -> list[str]:
+        return [str(r["id"]) for r in self.c.execute(
+            "select id from feedback_records where lesson_status = 'pending' "
+            "and review_submitted_at < now() - interval '5 minutes' order by review_submitted_at").fetchall()]
+
+    def retrieval_query(self, draft_id: str) -> Any:
+        from ..feedback.retrieve import Query
+        d = self.c.execute("select id, company_id, subject, body, stage, angle, coalesce(contact_level, 'fallback') "
+                           "as contact_level from drafts where id = %s", (draft_id,)).fetchone()
+        if not d:
+            return None
+        buyer = self.buyer(str(d["company_id"])) or ""
+        return Query(str(d["id"]), d["contact_level"], d["stage"], d["angle"],
+                     "\n".join(x for x in [buyer, d["subject"], d["body"]] if x))
+
+    _RETRIEVABLE = """contact_level = %(level)s and action in ('edited', 'rejected') and not cosmetic
+        and lesson_status = 'done' and lesson is not null and embedding is not null
+        and review_submitted_at > now() - make_interval(days => %(days)s) and draft_id <> %(draft)s"""
+
+    def retrieval_candidates(self, q: Any, vec: list[float], cfg: Any) -> tuple[list[str], list[str], dict]:
+        """The top N by meaning and the top N by exact words, among records that pass the hard filter."""
+        p = {"level": q.contact_level, "days": cfg.window_days, "draft": q.draft_id, "vec": _vec(vec),
+             "n": cfg.candidates, "text": q.text}
+        sem = [str(r["id"]) for r in self.c.execute(
+            f"select id from feedback_records where {self._RETRIEVABLE} "
+            "order by embedding <=> %(vec)s::vector limit %(n)s", p).fetchall()]
+        txt = [str(r["id"]) for r in self.c.execute(
+            f"""with q as (select to_tsquery('english', coalesce(string_agg(quote_literal(lexeme), ' | '), ''))
+                           as tq from unnest(to_tsvector('english', %(text)s)))
+                select id from feedback_records, q where {self._RETRIEVABLE} and search_text @@ q.tq
+                order by ts_rank_cd(search_text, q.tq) desc limit %(n)s""", p).fetchall()]
+        ids = list(dict.fromkeys(sem + txt))
+        rows = {}
+        if ids:
+            for r in self.c.execute(
+                    """with q as (select to_tsquery('english', coalesce(string_agg(quote_literal(lexeme), ' | '), ''))
+                                  as tq from unnest(to_tsvector('english', %(text)s)))
+                       select id, reviewer_role, angle, stage, lesson, 1 - (embedding <=> %(vec)s::vector) as similarity,
+                              ts_rank_cd(search_text, q.tq) as text_score
+                       from feedback_records, q where id = any(%(ids)s::uuid[])""", {**p, "ids": ids}).fetchall():
+                rows[str(r["id"])] = r
+        return sem, txt, rows
+
+    def log_retrieval(self, draft_id: str, trigger: str, query: str, params: dict, candidates: list, results: list
+                      ) -> str:
+        return str(self.c.execute(
+            "insert into retrieval_logs (draft_id, trigger, query_text, params, candidates, results) "
+            "values (%s, %s, %s, %s, %s, %s) returning id",
+            (draft_id, trigger, query, _j(params), _j(candidates), _j(results))).fetchone()["id"])
 
     # ── Phase 2: research ──────────────────────────────────────────────────
     def reusable_research(self, contact_id: str, days: int) -> dict | None:

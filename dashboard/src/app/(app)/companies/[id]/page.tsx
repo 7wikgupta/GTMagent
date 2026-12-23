@@ -37,7 +37,7 @@ export default async function CompanyDetail({ params }: { params: Promise<{ id: 
           right={<div className="text-right text-sm text-muted">Last assessed {c.run_date ?? "—"}<br />Rank {c.rank ?? "—"}</div>}
         />
         <div className="grid gap-6 p-5 md:grid-cols-3">
-          <div className="md:col-span-2">
+          <div className="md:col-span-2 scroll-mt-6" id="evidence">
             <h3 className="mb-2 text-sm font-semibold">Why this status</h3>
             {c.status_reason ? <p className="mb-3 text-sm">{c.status_reason}</p> : null}
             {(c.flags as string[]).length ? (

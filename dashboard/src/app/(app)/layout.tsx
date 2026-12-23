@@ -12,12 +12,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const team = viewer.role === "team";
   const nav = [
     { href: "/companies", label: "Companies" },
+    { href: "/drafts", label: "Drafts to review" },
     { href: "/runs", label: "Run history" },
     ...(team
       ? [
           { href: "/internal/credits", label: "Runs & credits" },
           { href: "/internal/comparison", label: "Fetcher comparison" },
           { href: "/internal/traces", label: "Draft traces" },
+          { href: "/internal/lessons", label: "Lessons" },
+          { href: "/internal/retrieval", label: "Retrieval" },
           { href: "/internal/run-now", label: "Run now" },
           { href: "/internal/orgs", label: "Organizations" },
         ]
